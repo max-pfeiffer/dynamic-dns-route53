@@ -14,6 +14,7 @@ from dynamic_dns_route53.config import load_config
 from dynamic_dns_route53.errors import ConfigError, DdnsError
 from dynamic_dns_route53.logs import configure_logging
 from dynamic_dns_route53.settings import load_settings
+from dynamic_dns_route53.sync import SideEffects, run_sync
 
 logger = logging.getLogger("dynamic_dns_route53")
 
@@ -35,7 +36,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, effects: SideEffects | None = None) -> int:
     args = _parse_args(argv)
     mode = "validate_only" if args.validate_only else "sync"
     started = time.monotonic()
@@ -63,7 +64,29 @@ def main(argv: Sequence[str] | None = None) -> int:
                 extra={"event": "run_finished", "mode": mode, "duration_ms": duration_ms()},
             )
             return EXIT_OK
-        raise DdnsError("synchronising records is not implemented yet")
+        result = run_sync(config, settings, effects)
+        actions = result.actions
+        logger.info(
+            "run finished: %d unchanged, %d created, %d updated%s, %d Route53 API call(s)",
+            actions["unchanged"],
+            actions["create"],
+            actions["update"],
+            f", {actions['dry_run']} dry run" if settings.dry_run else "",
+            result.route53_api_calls,
+            extra={
+                "event": "run_finished",
+                "mode": mode,
+                "dry_run": settings.dry_run,
+                "records_unchanged": actions["unchanged"],
+                "records_created": actions["create"],
+                "records_updated": actions["update"],
+                "records_dry_run": actions["dry_run"],
+                "route53_api_calls": result.route53_api_calls,
+                "change_id": result.change_id,
+                "duration_ms": duration_ms(),
+            },
+        )
+        return EXIT_OK
     except DdnsError as exc:
         extra = {
             "event": "run_failed",

@@ -219,7 +219,8 @@ in the YAML file are an error.
 
 General rules:
 - `domain` must be a valid DNS name (normalised like record names); `hostedZoneId` must look like a
-  Route53 zone id (`Z` + uppercase alphanumerics; strip an optional `/hostedzone/` prefix).
+  Route53 zone id (1–32 uppercase letters/digits, usually starting with `Z`; strip an optional
+  `/hostedzone/` prefix).
 - TTL (`defaultTtl` and per-record `ttl`) within 60–86400.
 - Accept the camelCase keys used in `values.yaml` (pydantic aliases); unknown keys (e.g. `values` on
   an `A` record, or a typo inside an MX/SRV value) are an error (`extra="forbid"` on every model) so
@@ -347,7 +348,8 @@ to each managed record (external-dns style) and delete only records carrying tha
 │   ├── ip_lookup.py       # determine current public IP
 │   ├── desired.py         # desired state per record in canonical presentation format
 │   ├── dns_check.py       # find authoritative nameservers, query + compare, verify after change
-│   ├── route53.py         # GetHostedZone check, ChangeResourceRecordSets
+│   ├── route53.py         # GetHostedZone check, ChangeResourceRecordSets, API call counter
+│   ├── sync.py            # one run: phase 1 (read-only) and phase 2 (apply), side effects injectable
 │   ├── errors.py          # exception hierarchy (DdnsError and subclasses)
 │   └── logs.py            # JSON log formatter (not logging.py: avoid shadowing the stdlib module)
 ├── tests/
@@ -440,7 +442,14 @@ no collector change is needed:
 | `time`    | timestamp, RFC 3339 in UTC with milliseconds, e.g. `2026-12-09T10:15:00.123Z` – vlagent maps it to `_time` (it reads `time`, `ts` or `timestamp`) |
 | `level`   | lowercase: `debug` / `info` / `warning` / `error` / `critical` – the Grafana dashboard "Explorer for Kubernetes logs" filters on `level`, and VictoriaLogs treats `INFO` and `info` as different values |
 | `logger`  | Python logger name                                                                        |
-| `event`   | stable machine-readable event key, e.g. `record_unchanged`, `record_updated`, `run_failed` |
+| `event`   | stable machine-readable event key, see the list below                                      |
+
+Events: `config_valid`, `public_ip`, `ip_lookup_retry` (warning), `nameservers_found` (debug),
+`record_unchanged`, `record_created`, `record_updated`, `record_dry_run`, `change_submitted`,
+`run_finished`, `run_failed`.
+
+The `run_finished` summary carries `records_unchanged`, `records_created`, `records_updated`,
+`records_dry_run`, `route53_api_calls`, `change_id`, `dry_run`, `mode` and `duration_ms`.
 
 Context fields, only when relevant: `record_name`, `record_type`, `action`
 (`unchanged`/`create`/`update`/`dry_run`), `old_values`, `new_values`, `ttl`, `hosted_zone_id`,
