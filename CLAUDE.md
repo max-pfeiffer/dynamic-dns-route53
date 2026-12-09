@@ -361,6 +361,7 @@ to each managed record (external-dns style) and delete only records carrying tha
 │   ├── records.yaml       # sample config file for local runs
 │   └── values.yaml        # sample Helm values incl. a full dns block
 ├── Containerfile          # built with podman
+├── .containerignore       # build inputs whitelist
 ├── pyproject.toml
 ├── uv.lock
 └── helm/dynamic-dns-route53/
@@ -669,7 +670,14 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
 - Images are built and run with **Podman**, not Docker. Use `podman` in all commands, scripts, docs
   and CI; don't add Docker-specific tooling (e.g. `docker compose`, `docker buildx`).
 - The build file is named `Containerfile` and must stay OCI-compliant (no Docker-only syntax).
-- Multi-stage build with uv; final image contains only the virtualenv and source.
+- Multi-stage build with uv (pinned `ghcr.io/astral-sh/uv` image, same version as the uv pre-commit
+  hook); dependencies are installed in their own layer before the source. The final image
+  (`python:3.15-slim`) contains only the virtualenv with the package installed non-editable – no uv,
+  no source tree. `.containerignore` whitelists the build inputs.
+- Fixed non-root user `ddns` with UID/GID 10001 (numeric `USER`, so Kubernetes can verify
+  `runAsNonRoot`); no bytecode writes at runtime, so a read-only root filesystem works.
+- The CI job `container image` builds the image and smoke-tests `--validate-only` with Kubernetes-like
+  restrictions (`--read-only`, `--cap-drop=all`, `no-new-privileges`) and `--network=none`.
 - Run as a non-root user, no shell entrypoint scripts; `ENTRYPOINT ["python", "-m", "dynamic_dns_route53"]`.
 - Volume mounts in docs and scripts use `:Z` (SELinux hosts, e.g. Fedora).
 
