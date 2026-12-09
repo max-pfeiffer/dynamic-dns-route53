@@ -212,7 +212,9 @@ untouched.
 
 Records must be fully validated before any DNS query or AWS call; a single invalid record fails the
 whole run (nothing is applied). Collect **all** validation errors and report them together (pydantic
-does this by default), each naming the offending record (`name`/`type`) and the reason.
+does this by default), each naming the offending record (`name`/`type`) and the reason. Field errors
+are reported first; the rules spanning several records run once all fields are valid. Duplicate keys
+in the YAML file are an error.
 
 General rules:
 - `domain` must be a valid DNS name (normalised like record names); `hostedZoneId` must look like a
@@ -245,9 +247,13 @@ Per-type rules:
   type in the config may have the same name; the target must not equal the record's own name; no
   loops between configured `CNAME`s (follow the chain within the config, e.g. `a → b → a` is an error).
 - `NS`: not allowed at the zone apex (Route53 manages the apex NS set); no other record in the config
-  may exist at or below a delegated name (it would be hidden by the delegation).
+  may exist at or below a delegated name (it would be hidden by the delegation) – **except glue**:
+  `A`/`AAAA` records whose name is one of that `NS` record's values (in-bailiwick nameservers, e.g.
+  `ns1.lab.example.com` for the delegation `lab.example.com`). Glue records get the current public IP
+  like every other address record.
 - `MX`: `preference` 0–65535.
-- `SRV`: owner name must start with `_<service>._<proto>.` (proto `tcp`, `udp` or `tls`);
+- `SRV`: owner name must start with `_<service>._<proto>.` – any protocol label is accepted (e.g.
+  `_tcp`, `_udp`, `_tls`, `_sctp`), both labels must start with `_`;
   `priority`/`weight`/`port` 0–65535.
 - `MX` hosts and `SRV` targets must not point at a name configured as `CNAME` in the same file
   (RFC 2181 §10.3).
@@ -269,8 +275,9 @@ file is its only source of truth.
   not be counted as the record's value.
 - The response must be authoritative (`AA` flag set). A non-authoritative answer – e.g. a referral
   because the name lies below a subdomain delegated manually in Route53 – fails the run.
-- Exception for `NS` records below the apex: Route53 answers with a referral (no `AA`); read the
-  delegation from the authority section of that referral.
+- Exceptions – Route53 answers with a referral (no `AA`) for names at or below a delegation:
+  - `NS` records below the apex: read the delegation from the authority section of the referral.
+  - Glue `A`/`AAAA` records: read them from the additional section of the referral.
 - TTL counts as a mismatch too; authoritative answers return the configured TTL, so compare exactly.
 - A wildcard record is checked by querying the literal `*.` name.
 
@@ -339,7 +346,8 @@ to each managed record (external-dns style) and delete only records carrying tha
 │   ├── ip_lookup.py       # determine current public IP
 │   ├── dns_check.py       # find authoritative nameservers, query + compare, verify after change
 │   ├── route53.py         # GetHostedZone check, ChangeResourceRecordSets
-│   └── logging.py         # JSON log formatter
+│   ├── errors.py          # exception hierarchy (DdnsError and subclasses)
+│   └── logs.py            # JSON log formatter (not logging.py: avoid shadowing the stdlib module)
 ├── tests/
 │   └── helm/
 │       ├── run.sh         # chart validation tests, exits non-zero on any unexpected result
@@ -370,7 +378,8 @@ to each managed record (external-dns style) and delete only records carrying tha
 Runtime behaviour is configured via environment variables (prefix `DDNS_`), set by the Helm chart.
 The DNS records themselves are **not** env vars – they come from the config file. Settings are
 validated too (URLs must be `https`, timeouts > 0, log level one of the standard names); invalid
-settings fail the run before anything else happens.
+settings fail the run before anything else happens. Unknown `DDNS_*` variables are an error as well, so
+a typo like `DDNS_DRYRUN` fails instead of being ignored.
 
 | Variable                 | Description                                                         | Default |
 |--------------------------|---------------------------------------------------------------------|---------|
@@ -433,7 +442,8 @@ no collector change is needed:
 
 Context fields, only when relevant: `record_name`, `record_type`, `action`
 (`unchanged`/`create`/`update`/`dry_run`), `old_values`, `new_values`, `ttl`, `hosted_zone_id`,
-`change_id`, `dry_run`, `route53_api_calls`, `duration_ms`, `error_type`, `error`, `stacktrace`.
+`change_id`, `dry_run`, `route53_api_calls`, `duration_ms`, `mode` (`sync` / `validate_only`),
+`config_file`, `record_count`, `error_count`, `error_type`, `error`, `stacktrace`.
 
 Rules:
 - Don't emit `_msg`, `_time`, `_stream`, `source` or any `kubernetes.*` field: vlagent sets the
@@ -604,7 +614,8 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
   (see [Error handling](#error-handling)).
 - Validate the IP returned by the lookup service (`ipaddress` module, correct family, public/global
   address) before writing it to DNS.
-- Use `yaml.safe_load` only.
+- Load YAML only with a `SafeLoader`; `config.py` uses a `SafeLoader` subclass that also rejects
+  duplicate keys (plain `safe_load` silently keeps the last one).
 
 ### Tests
 - Every behaviour change needs a test. Use `moto` to mock Route53, stub the DNS resolver and the IP lookup.
@@ -639,7 +650,7 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
   unsupported types (e.g. `TXT`, `PTR`, `CAA`), TTL out of range, empty record list, missing/empty
   `values` on hostname types, IP literal as hostname value, CNAME at apex, CNAME with multiple values,
   CNAME conflicting with another record of the same name, CNAME loop, NS at apex, record below an NS
-  delegation, SRV name without `_service._proto`, MX/SRV value out of range, MX/SRV target pointing
+  delegation (rejected) vs. glue record (accepted), SRV with any protocol label (accepted), SRV name without `_service._proto`, MX/SRV value out of range, MX/SRV target pointing
   at a CNAME.
 
 ### Container image
@@ -677,7 +688,8 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
     per-type rules via `if`/`then` (no `values` on `A`/`AAAA`, required `values` with the right item
     shape on `CNAME`/`MX`/`NS`/`SRV`, exactly one `CNAME` value).
   - Template checks with `fail` for cross-field rules the schema can't express: record name inside
-    `domain`, duplicate `(name, type)`, CNAME at apex or sharing a name, NS at apex. Define them in a
+    `domain`, duplicate `(name, type)`, CNAME at apex or sharing a name, NS at apex, records below a
+    delegation (except glue). Define them in a
     named template `ddns.validate` in `_helpers.tpl` and **include it from `configmap.yaml`** (see the
     example above) – a helper that no rendered template includes never runs.
   - Keep chart validation and the pydantic models consistent; the application remains the

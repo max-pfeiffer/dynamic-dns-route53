@@ -1,0 +1,41 @@
+# Sample records config file for local runs, e.g.:
+#   DDNS_CONFIG_FILE=examples/records.yaml uv run python -m dynamic_dns_route53 --validate-only
+# Same format as the `dns` block of the Helm values, without the `dns:` key.
+domain: example.com
+hostedZoneId: Z0123456789ABCDEFGHIJ
+defaultTtl: 300
+records:
+  # A / AAAA: always the current public IP, no values
+  - name: example.com
+    type: A
+  - name: home.example.com
+    type: A
+    ttl: 60
+  - name: vpn.example.com
+    type: AAAA
+  - name: "*.home.example.com"
+    type: A
+
+  # hostname records
+  - name: www.example.com
+    type: CNAME
+    values: ["home.example.com"]
+  - name: _abc123.example.com # ACM certificate validation
+    type: CNAME
+    values: ["_xyz789.acm-validations.aws"]
+  - name: example.com
+    type: MX
+    values:
+      - { preference: 10, host: mx1.example.net }
+      - { preference: 20, host: mx2.example.net }
+  - name: _sip._tcp.example.com
+    type: SRV
+    values:
+      - { priority: 10, weight: 60, port: 5060, target: home.example.com }
+
+  # delegation of a subdomain with a glue record for its in-bailiwick nameserver
+  - name: lab.example.com
+    type: NS
+    values: ["ns1.lab.example.com", "ns2.lab-dns.example.net"]
+  - name: ns1.lab.example.com
+    type: A
