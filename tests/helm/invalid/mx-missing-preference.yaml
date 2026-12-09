@@ -1,0 +1,9 @@
+# expect: /dns/records/0/values/0
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: example.com
+      type: MX
+      values:
+        - host: mx.example.net

@@ -1,0 +1,10 @@
+# expect: host.lab.example.com/A: the record is at or below the delegation
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: lab.example.com
+      type: NS
+      values: ["ns.example.net"]
+    - name: host.lab.example.com
+      type: A

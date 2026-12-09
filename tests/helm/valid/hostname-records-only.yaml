@@ -1,0 +1,14 @@
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: s1._domainkey.example.com
+      type: CNAME
+      values: ["s1.dkim.example.net"]
+    - name: _xmpp-server._sctp.example.com
+      type: SRV
+      values:
+        - priority: 0
+          weight: 0
+          port: 5269
+          target: xmpp.example.net

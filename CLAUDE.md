@@ -506,8 +506,8 @@ Jobs:
 - **pre-commit:** `uv run pre-commit run --all-files --show-diff-on-failure` – exactly the hooks of
   `.pre-commit-config.yaml`, so local hooks and CI can't drift apart.
 - **tests:** `uv run pytest`.
-- **helm:** `helm lint` + `helm template` with `examples/values.yaml`, `tests/helm/run.sh`, and
-  chart-testing `ct lint` (uses the files in `ci/`).
+- **helm** (matrix Helm 3 and Helm 4): `helm lint` with `examples/values.yaml`, default values must
+  not render, `tests/helm/run.sh`, and (Helm 3) chart-testing `ct lint` (renders the files in `ci/`).
 - **image:** `podman build` of the `Containerfile`, then a smoke test:
   `podman run … --validate-only` against `examples/records.yaml`.
 
@@ -688,6 +688,14 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
   `image.repository/tag/pullPolicy`, `dryRun`, `logLevel`, `aws.region`, `aws.existingSecret`,
   `serviceAccount.create/name/annotations` (for IRSA), `resources`, `nodeSelector`, `tolerations`,
   `affinity`.
+- Values beyond the list above: `timeZone`, `imagePullSecrets`, `serviceAccount.automountToken`
+  (default `false`, the app does not use the Kubernetes API), `job.*` (`startingDeadlineSeconds`,
+  `backoffLimit`, `activeDeadlineSeconds`, `successfulJobsHistoryLimit`, `failedJobsHistoryLimit`),
+  `podAnnotations`, `podLabels`.
+- `aws.existingSecret` is mapped with explicit `secretKeyRef`s, not `envFrom`: other keys of the
+  Secret must not become environment variables (unknown `DDNS_*` variables fail the run).
+- The JSON schema uses draft-07 (supported by Helm 3 and 4). CI tests the chart with Helm 3 (bundled
+  with Argo CD / Flux) and Helm 4; keep both working.
 - Pod template carries the standard labels (`app.kubernetes.io/name`, `app.kubernetes.io/instance`);
   vlagent attaches Pod labels to every log entry, so logs are filterable by them.
 - **AWS credentials:** either IRSA / pod identity (service account annotations) or `aws.existingSecret`
@@ -715,7 +723,8 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
   - Keep chart validation and the pydantic models consistent; the application remains the
     authoritative validator.
   - Tests: `tests/helm/valid/` (must render) and `tests/helm/invalid/` (must fail, one violated rule
-    per file, named after the rule), run by `tests/helm/run.sh`. Don't put failing fixtures in `ci/` –
+    per file, named after the rule, with a first line `# expect: <part of the error message>`), run
+    by `tests/helm/run.sh`; a file that fails with another message counts as a failure. Don't put failing fixtures in `ci/` –
     chart-testing (`ct`) treats every file there as a valid values file. `ci/` must contain at least
     one valid file, otherwise `ct lint` renders the empty default `dns` and fails.
 - Job settings, so failures are visible to monitoring and runs never pile up:
@@ -736,4 +745,5 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
   goes into `README.md.gotmpl`. Never edit the generated `README.md`; regenerate it with the
   `helm-docs` pre-commit hook and commit it together with the change.
 - Keep `Chart.yaml` `appVersion` in sync with the application version in `pyproject.toml`.
-- Always run `helm lint`, `helm template` and `tests/helm/run.sh` after changing the chart.
+- Always run `helm lint`, `helm template` and `tests/helm/run.sh` after changing the chart; the
+  pre-commit hooks run `helm lint` and helm-docs.

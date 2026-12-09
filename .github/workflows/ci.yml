@@ -25,6 +25,9 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
+      - uses: azure/setup-helm@v5 # for the helm lint hook
+        with:
+          version: v3.22.2
       - uses: actions/cache@v6
         with:
           path: ~/.cache/pre-commit
@@ -44,6 +47,36 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run pytest
+
+  helm:
+    name: helm chart (Helm ${{ matrix.helm }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Helm 3: bundled with Argo CD / Flux; Helm 4: current CLI
+        helm: [v3.22.2, v4.3.2]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ matrix.helm }}
+      - run: helm lint helm/dynamic-dns-route53 -f examples/values.yaml
+      - name: Default values must not render (dns is required)
+        run: "! helm template ddns helm/dynamic-dns-route53"
+      - name: Chart validation tests (tests/helm/valid must render, invalid must fail)
+        run: tests/helm/run.sh
+      - uses: actions/setup-python@v7
+        if: matrix.helm == 'v3.22.2'
+        with:
+          python-version: "3.13" # for yamllint / yamale of chart-testing
+      - uses: helm/chart-testing-action@v2.9.0
+        if: matrix.helm == 'v3.22.2'
+      - name: chart-testing lint (renders every ci/*-values.yaml)
+        if: matrix.helm == 'v3.22.2'
+        run: >-
+          ct lint --charts helm/dynamic-dns-route53
+          --validate-maintainers=false --check-version-increment=false
 
   image:
     name: container image

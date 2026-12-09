@@ -1,0 +1,8 @@
+# expect: /ipv4LookupUrl
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.com
+      type: A
+ipv4LookupUrl: http://checkip.amazonaws.com

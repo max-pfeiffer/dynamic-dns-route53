@@ -1,0 +1,8 @@
+# expect: /dns/records/0/ttl
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.com
+      type: A
+      ttl: 30

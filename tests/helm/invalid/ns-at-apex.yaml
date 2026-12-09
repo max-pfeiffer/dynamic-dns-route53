@@ -1,0 +1,8 @@
+# expect: NS records at the zone apex are managed by Route53
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: example.com
+      type: NS
+      values: ["ns.example.net"]

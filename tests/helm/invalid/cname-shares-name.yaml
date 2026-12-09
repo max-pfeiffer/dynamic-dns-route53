@@ -1,0 +1,10 @@
+# expect: same name as a CNAME (found AAAA)
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: www.example.com
+      type: CNAME
+      values: ["x.example.net"]
+    - name: www.example.com
+      type: AAAA

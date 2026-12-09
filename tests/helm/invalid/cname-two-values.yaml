@@ -1,0 +1,8 @@
+# expect: /dns/records/0/values
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: www.example.com
+      type: CNAME
+      values: ["a.example.net", "b.example.net"]

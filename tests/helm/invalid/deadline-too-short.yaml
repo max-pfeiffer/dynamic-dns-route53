@@ -1,0 +1,9 @@
+# expect: job.activeDeadlineSeconds (200) must be larger than
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.com
+      type: A
+job:
+  activeDeadlineSeconds: 200

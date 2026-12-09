@@ -1,0 +1,7 @@
+# expect: /dns/records/0/type
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: example.com
+      type: TXT

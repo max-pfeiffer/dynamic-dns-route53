@@ -1,0 +1,8 @@
+# expect: example.com/CNAME: a CNAME is not allowed at the zone apex
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: example.com
+      type: CNAME
+      values: ["x.example.net"]

@@ -1,0 +1,179 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "dynamic-dns-route53 values",
+  "description": "Mirrors the field rules of the application's pydantic models (models.py). Rules across records are checked by the template ddns.validate; the application re-validates everything at runtime.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schedule", "dns", "image"],
+  "definitions": {
+    "hostname": {
+      "description": "Fully qualified hostname: letters, digits, hyphens; no underscores, no IP address",
+      "type": "string",
+      "maxLength": 254,
+      "pattern": "^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$",
+      "not": {"pattern": "^[0-9.]+$"}
+    },
+    "cnameTarget": {
+      "description": "Fully qualified name, underscores allowed (e.g. ACM validation targets)",
+      "type": "string",
+      "maxLength": 254,
+      "pattern": "^([A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\\.)+[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\\.?$",
+      "not": {"pattern": "^[0-9.]+$"}
+    },
+    "recordName": {
+      "description": "Fully qualified name, underscores allowed, optional leading *. wildcard",
+      "type": "string",
+      "maxLength": 254,
+      "pattern": "^(\\*\\.)?([A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\\.)+[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\\.?$"
+    },
+    "ttl": {"type": "integer", "minimum": 60, "maximum": 86400},
+    "uint16": {"type": "integer", "minimum": 0, "maximum": 65535},
+    "positiveNumber": {"type": "number", "exclusiveMinimum": 0},
+    "httpsUrl": {"type": "string", "pattern": "^https://[^\\s/$.?#][^\\s]*$"},
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": {"$ref": "#/definitions/recordName"},
+        "type": {"enum": ["A", "AAAA", "CNAME", "MX", "NS", "SRV"]},
+        "ttl": {"$ref": "#/definitions/ttl"},
+        "values": {"type": "array", "minItems": 1, "uniqueItems": true}
+      },
+      "allOf": [
+        {
+          "if": {"required": ["type"], "properties": {"type": {"enum": ["A", "AAAA"]}}},
+          "then": {"not": {"required": ["values"]}, "description": "A/AAAA records take no values, the value is always the current public IP"}
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "CNAME"}}},
+          "then": {
+            "required": ["values"],
+            "properties": {"values": {"maxItems": 1, "items": {"$ref": "#/definitions/cnameTarget"}}}
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "NS"}}},
+          "then": {
+            "required": ["values"],
+            "properties": {"values": {"items": {"$ref": "#/definitions/hostname"}}}
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "MX"}}},
+          "then": {
+            "required": ["values"],
+            "properties": {
+              "values": {
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["preference", "host"],
+                  "properties": {
+                    "preference": {"$ref": "#/definitions/uint16"},
+                    "host": {"$ref": "#/definitions/hostname"}
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "SRV"}}},
+          "then": {
+            "required": ["values"],
+            "properties": {
+              "name": {"pattern": "^_[A-Za-z0-9_-]+\\._[A-Za-z0-9_-]+\\..+$"},
+              "values": {
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["priority", "weight", "port", "target"],
+                  "properties": {
+                    "priority": {"$ref": "#/definitions/uint16"},
+                    "weight": {"$ref": "#/definitions/uint16"},
+                    "port": {"$ref": "#/definitions/uint16"},
+                    "target": {"$ref": "#/definitions/hostname"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "global": {"type": "object"},
+    "schedule": {
+      "description": "Five cron fields or a macro like @hourly",
+      "type": "string",
+      "pattern": "^(@(yearly|annually|monthly|weekly|daily|midnight|hourly)|\\S+(\\s+\\S+){4})$"
+    },
+    "timeZone": {"type": "string"},
+    "dns": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["domain", "hostedZoneId", "records"],
+      "properties": {
+        "domain": {"$ref": "#/definitions/hostname"},
+        "hostedZoneId": {"type": "string", "pattern": "^(/hostedzone/)?[A-Z0-9]{1,32}$"},
+        "defaultTtl": {"$ref": "#/definitions/ttl"},
+        "records": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/record"}}
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string"},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}
+      }
+    },
+    "imagePullSecrets": {"type": "array"},
+    "dryRun": {"type": "boolean"},
+    "logLevel": {"enum": ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]},
+    "dnsTimeout": {"$ref": "#/definitions/positiveNumber"},
+    "httpTimeout": {"$ref": "#/definitions/positiveNumber"},
+    "changeTimeout": {"$ref": "#/definitions/positiveNumber"},
+    "ipv4LookupUrl": {"$ref": "#/definitions/httpsUrl"},
+    "ipv6LookupUrl": {"$ref": "#/definitions/httpsUrl"},
+    "aws": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "region": {"type": "string", "pattern": "^([a-z]{2}(-[a-z]+)+-[0-9])?$"},
+        "existingSecret": {"type": "string"}
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {"type": "boolean"},
+        "name": {"type": "string"},
+        "annotations": {"type": "object"},
+        "automountToken": {"type": "boolean"}
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "startingDeadlineSeconds": {"type": "integer", "minimum": 10},
+        "backoffLimit": {"type": "integer", "minimum": 0},
+        "activeDeadlineSeconds": {"type": "integer", "minimum": 1},
+        "successfulJobsHistoryLimit": {"type": "integer", "minimum": 0},
+        "failedJobsHistoryLimit": {"type": "integer", "minimum": 1}
+      }
+    },
+    "podAnnotations": {"type": "object"},
+    "podLabels": {"type": "object"},
+    "resources": {"type": "object"},
+    "nodeSelector": {"type": "object"},
+    "tolerations": {"type": "array"},
+    "affinity": {"type": "object"}
+  }
+}
