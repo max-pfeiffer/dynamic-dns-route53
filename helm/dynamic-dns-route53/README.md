@@ -105,8 +105,7 @@ Argo CD / Flux sync before anything is deployed. Among others:
 The application needs only `route53:GetHostedZone` and `route53:ChangeResourceRecordSets` on the
 hosted zone, and only calls them when a record differs. The
 [project README](https://github.com/max-pfeiffer/dynamic-dns-route53#aws-setup-iam-user-with-least-privilege)
-has a least-privilege policy that also restricts the changes to upserts of exactly the configured
-record names and types, and shows how to create the IAM user.
+has the least-privilege policy, limited to the hosted zone, and shows how to create the IAM user.
 
 The credentials of the IAM user come from `aws.existingSecret` (required): the name of a Secret with
 the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart, e.g. with

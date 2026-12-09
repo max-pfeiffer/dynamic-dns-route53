@@ -403,11 +403,10 @@ when step 7 is reached. Never hard-code credentials, and never log secrets.
 
 Minimal IAM permissions required (scoped to the single hosted zone ARN):
 `route53:GetHostedZone` and `route53:ChangeResourceRecordSets`. No `ListHostedZones*`,
-`ListResourceRecordSets` or `GetChange`. `ChangeResourceRecordSets` is further restricted with the
-condition keys `route53:ChangeResourceRecordSetsActions` (`UPSERT` only),
-`…RecordTypes` and `…NormalizedRecordNames` (lowercase, no trailing dot, `*` as `\052`). The
-README documents the policy and the IAM user setup; keep it in sync when the needed permissions
-change.
+`ListResourceRecordSets` or `GetChange`. The policy is scoped to the hosted zone only, deliberately
+without record name / type conditions, so it doesn't have to follow every change of the records.
+The README documents the policy and the IAM user setup; keep it in sync when the needed
+permissions change.
 
 ### Validate-only mode
 

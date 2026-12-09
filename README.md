@@ -133,7 +133,7 @@ The application needs exactly two Route53 actions, both only on your hosted zone
 | Action                              | Used for                                                       |
 |-------------------------------------|----------------------------------------------------------------|
 | `route53:GetHostedZone`             | verify the zone before writing (public, domain, nameservers)  |
-| `route53:ChangeResourceRecordSets`  | apply the changes, only `UPSERT`                               |
+| `route53:ChangeResourceRecordSets`  | apply the changes (the application only sends `UPSERT`s)      |
 
 Both are only called when a record differs. No `ListHostedZones*`, `ListResourceRecordSets` or
 `GetChange` permission is needed: the current state is read via DNS, and the change is verified via
@@ -141,57 +141,28 @@ DNS as well.
 
 ### The policy
 
-`ChangeResourceRecordSets` is further restricted with Route53's
-[condition keys](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/specifying-rrset-conditions.html),
-so the user can only **upsert** exactly the **record names and types** of your configuration – it
-can't delete records or touch any other record of the zone. Example for the records
-`example.com` (A, MX), `home.example.com` (A), `*.home.example.com` (A) and `www.example.com`
-(CNAME):
+Both actions are allowed only on your hosted zone – the user can't see or change any other zone,
+and has no other AWS permissions. Replace `Z0123456789ABCDEFGHIJ` with your hosted zone id:
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "VerifyHostedZone",
+      "Sid": "ManageRecordsOfOneHostedZone",
       "Effect": "Allow",
-      "Action": "route53:GetHostedZone",
+      "Action": [
+        "route53:GetHostedZone",
+        "route53:ChangeResourceRecordSets"
+      ],
       "Resource": "arn:aws:route53:::hostedzone/Z0123456789ABCDEFGHIJ"
-    },
-    {
-      "Sid": "UpsertConfiguredRecords",
-      "Effect": "Allow",
-      "Action": "route53:ChangeResourceRecordSets",
-      "Resource": "arn:aws:route53:::hostedzone/Z0123456789ABCDEFGHIJ",
-      "Condition": {
-        "ForAllValues:StringEquals": {
-          "route53:ChangeResourceRecordSetsActions": ["UPSERT"],
-          "route53:ChangeResourceRecordSetsRecordTypes": ["A", "CNAME", "MX"],
-          "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
-            "example.com",
-            "home.example.com",
-            "\\052.home.example.com",
-            "www.example.com"
-          ]
-        }
-      }
     }
   ]
 }
 ```
 
-Adapt it to your configuration:
-
-- Replace `Z0123456789ABCDEFGHIJ` with your hosted zone id (twice).
-- `RecordTypes`: every type you use (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `SRV`).
-- `NormalizedRecordNames`: every record name, **lowercase and without trailing dot**. Characters
-  other than `a-z`, `0-9`, `-`, `_` and `.` are written as backslash + three-digit octal code: the
-  wildcard `*` becomes `\052`, which is `"\\052"` in JSON.
-- The policy and the records have to be kept in sync. A record added to the values but not to the
-  policy makes the run fail with `AccessDenied` – deliberately loud, so you notice. If you prefer
-  less maintenance over the tightest scope, replace the names condition with a suffix match such as
-  `"ForAllValues:StringLike": {"route53:ChangeResourceRecordSetsNormalizedRecordNames": ["*.example.com", "example.com"]}`
-  (still upsert-only and limited to the zone).
+The policy doesn't list record names, so it doesn't have to change when you add or remove records
+in the values.
 
 ### Create the user and the access key
 
@@ -355,7 +326,7 @@ kubernetes.container_name:dynamic-dns-route53 event:in(record_created, record_up
 | `the name holds a CNAME …`                              | A manually created `CNAME` is in the way of a configured record; delete it in Route53. |
 | `non-authoritative answer …`                            | The record lies below a subdomain delegated elsewhere. |
 | `hosted zone … is for …, not for …` / `private zone` / `served by another hosted zone` | `hostedZoneId` doesn't match `domain` or the public delegation. |
-| `AccessDenied`                                          | The IAM policy doesn't allow this record name or type – add it to the policy. |
+| `AccessDenied`                                          | The IAM policy is missing or doesn't cover the hosted zone in `hostedZoneId`. |
 | `InvalidChangeBatch: …`                                 | Route53 rejected the change, e.g. a `CNAME` next to existing records, or a record type change (`A` → `CNAME`): delete the old record manually. Nothing was changed. |
 | `the change was not served by all nameservers within …` | Route53 took longer than `changeTimeout`; the change may still be applied (the change id is logged). |
 
