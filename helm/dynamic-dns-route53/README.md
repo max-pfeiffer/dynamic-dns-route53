@@ -100,25 +100,16 @@ Argo CD / Flux sync before anything is deployed. Among others:
 
 ## AWS access
 
-Minimal IAM policy, scoped to the hosted zone:
+The application needs only `route53:GetHostedZone` and `route53:ChangeResourceRecordSets` on the
+hosted zone, and only calls them when a record differs. The
+[project README](https://github.com/max-pfeiffer/dynamic-dns-route53#aws-setup-iam-user-with-least-privilege)
+has a least-privilege policy that also restricts the changes to upserts of exactly the configured
+record names and types, and shows how to create the IAM user.
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": ["route53:GetHostedZone", "route53:ChangeResourceRecordSets"],
-      "Resource": "arn:aws:route53:::hostedzone/Z0123456789ABCDEFGHIJ"
-    }
-  ]
-}
-```
-
-Provide the credentials either via IRSA / EKS pod identity (`serviceAccount.annotations`, e.g.
-`eks.amazonaws.com/role-arn`, plus `aws.region`), or via `aws.existingSecret`: the name of a Secret
-with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart. The
-chart never renders credentials.
+Provide the credentials either via `aws.existingSecret`: the name of a Secret with the keys
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart; or via IRSA / EKS
+pod identity (`serviceAccount.annotations`, e.g. `eks.amazonaws.com/role-arn`, plus `aws.region`).
+The chart never renders credentials.
 
 ## Network requirements
 
