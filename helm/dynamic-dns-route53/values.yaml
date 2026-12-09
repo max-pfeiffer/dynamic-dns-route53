@@ -1,0 +1,113 @@
+# -- Cron schedule of the runs. Each run checks all records via DNS and only calls the Route53 API
+# when a record differs.
+schedule: "*/5 * * * *"
+
+# -- Time zone of the schedule (CronJob `timeZone`), e.g. `Europe/Zurich`. Empty: the time zone of
+# the kube-controller-manager, usually UTC.
+timeZone: ""
+
+# -- (object) **Required.** The records to manage; rendered unchanged into the config file
+# `records.yaml`. Empty by default, so the chart does not render without real values. See the
+# [DNS records](#dns-records) section for the format.
+# @default -- `{}` (must be set)
+dns: {}
+# dns:
+#   domain: example.com
+#   hostedZoneId: Z0123456789ABCDEFGHIJ
+#   defaultTtl: 300
+#   records:
+#     - name: home.example.com
+#       type: A
+#     - name: www.example.com
+#       type: CNAME
+#       values: ["home.example.com"]
+
+image:
+  # -- Container image repository
+  repository: ghcr.io/max-pfeiffer/dynamic-dns-route53
+  # -- Image tag
+  # @default -- the chart's `appVersion`
+  tag: ""
+  # -- Image pull policy
+  pullPolicy: IfNotPresent
+
+# -- Image pull secrets for a private registry
+imagePullSecrets: []
+
+# -- Log the intended changes without applying them (`DDNS_DRY_RUN`)
+dryRun: false
+
+# -- Log level (`DDNS_LOG_LEVEL`): `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`
+logLevel: INFO
+
+# -- Timeout in seconds per DNS query (`DDNS_DNS_TIMEOUT`)
+dnsTimeout: 5
+
+# -- Timeout in seconds per public IP lookup, incl. retries (`DDNS_HTTP_TIMEOUT`)
+httpTimeout: 10
+
+# -- Max seconds until all nameservers serve a change (`DDNS_CHANGE_TIMEOUT`)
+changeTimeout: 180
+
+# -- HTTPS service returning the public IPv4 as plain text (`DDNS_IPV4_LOOKUP_URL`)
+ipv4LookupUrl: https://checkip.amazonaws.com
+
+# -- HTTPS service returning the public IPv6 as plain text (`DDNS_IPV6_LOOKUP_URL`)
+ipv6LookupUrl: https://api6.ipify.org
+
+aws:
+  # -- AWS region (`AWS_REGION`). Route53 is global, but STS (IRSA / pod identity) uses a
+  # regional endpoint.
+  region: ""
+  # -- Name of an existing Secret with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`,
+  # created outside of this chart (e.g. External Secrets, SOPS, Sealed Secrets). Leave empty when
+  # using IRSA / pod identity.
+  existingSecret: ""
+
+serviceAccount:
+  # -- Create a service account
+  create: true
+  # -- Name of the service account
+  # @default -- the full name of the release
+  name: ""
+  # -- Annotations of the service account, e.g. `eks.amazonaws.com/role-arn` for IRSA
+  annotations: {}
+  # -- Mount the service account token. The application does not use the Kubernetes API; IRSA and
+  # pod identity inject their own token.
+  automountToken: false
+
+job:
+  # -- Seconds after the scheduled time within which a missed run may still start
+  startingDeadlineSeconds: 120
+  # -- Retries of a failed run before the Job fails (alerts fire on the failed Job)
+  backoffLimit: 1
+  # -- Maximum duration of a Job in seconds. Must be larger than
+  # `httpTimeout` × 2 + `changeTimeout` + 60.
+  activeDeadlineSeconds: 600
+  # -- Kept successful Jobs
+  successfulJobsHistoryLimit: 1
+  # -- Kept failed Jobs (at least 1, so failures stay visible)
+  failedJobsHistoryLimit: 3
+
+# -- Additional annotations of the pods
+podAnnotations: {}
+
+# -- Additional labels of the pods
+podLabels: {}
+
+# -- Resources of the container
+resources:
+  requests:
+    cpu: 10m
+    memory: 96Mi
+  limits:
+    memory: 192Mi
+
+# -- Node selector of the pods
+nodeSelector: {}
+
+# -- Tolerations of the pods
+tolerations: []
+
+# -- Affinity of the pods
+affinity: {}

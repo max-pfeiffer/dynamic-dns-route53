@@ -1,0 +1,9 @@
+# expect: home.example.com/A: duplicate record
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.com
+      type: A
+    - name: HOME.example.com.
+      type: A

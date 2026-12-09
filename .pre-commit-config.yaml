@@ -25,6 +25,13 @@ repos:
     hooks:
       - id: actionlint
 
+  - repo: https://github.com/norwoodj/helm-docs
+    rev: v1.15.1
+    hooks:
+      # Generates helm/*/README.md from README.md.gotmpl and values.yaml; a stale README fails CI
+      - id: helm-docs-built
+        args: [--chart-search-root=helm]
+
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v4.5.0
     hooks:
@@ -49,4 +56,10 @@ repos:
         entry: uv run ty check
         language: system
         types_or: [python, pyi]
+        pass_filenames: false
+      - id: helm-lint
+        name: helm lint
+        entry: helm lint helm/dynamic-dns-route53 -f examples/values.yaml
+        language: system
+        files: ^(helm/|examples/values\.yaml$)
         pass_filenames: false

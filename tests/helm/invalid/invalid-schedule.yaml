@@ -1,0 +1,8 @@
+# expect: /schedule
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.com
+      type: A
+schedule: every 5 minutes

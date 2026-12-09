@@ -1,0 +1,7 @@
+# expect: not inside the domain example.com
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.org
+      type: A

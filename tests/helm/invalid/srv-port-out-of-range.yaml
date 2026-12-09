@@ -1,0 +1,12 @@
+# expect: /dns/records/0/values/0/port
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: _sip._tcp.example.com
+      type: SRV
+      values:
+        - priority: 1
+          weight: 1
+          port: 70000
+          target: sip.example.net

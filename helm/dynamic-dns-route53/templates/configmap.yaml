@@ -1,0 +1,10 @@
+{{- include "ddns.validate" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ddns.fullname" . }}
+  labels:
+    {{- include "ddns.labels" . | nindent 4 }}
+data:
+  records.yaml: |
+    {{- toYaml .Values.dns | nindent 4 }}

@@ -1,0 +1,6 @@
+# expect: hostedZoneId
+dns:
+  domain: example.com
+  records:
+    - name: home.example.com
+      type: A

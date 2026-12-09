@@ -1,0 +1,5 @@
+# expect: /dns/records
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records: []

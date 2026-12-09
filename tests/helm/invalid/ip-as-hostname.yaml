@@ -1,0 +1,8 @@
+# expect: /dns/records/0/values/0
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: lab.example.com
+      type: NS
+      values: ["192.0.2.1"]
