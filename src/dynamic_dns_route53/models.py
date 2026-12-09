@@ -22,7 +22,8 @@ _MAX_NAME_LENGTH = 253
 _MAX_LABEL_LENGTH = 63
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
 _LABEL_WITH_UNDERSCORE = re.compile(r"[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?")
-_HOSTED_ZONE_ID = re.compile(r"Z[A-Z0-9]{1,31}")
+# The API only defines "max 32 characters"; real ids are uppercase letters and digits.
+_HOSTED_ZONE_ID = re.compile(r"[A-Z0-9]{1,32}")
 
 
 class CrossRecordError(ValueError):
