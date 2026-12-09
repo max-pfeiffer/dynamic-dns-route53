@@ -29,7 +29,7 @@ has passed.**
    public/global address). Skipped entirely when the config contains only hostname records.
 4. **Find the authoritative nameservers via DNS** (no API call): query the `NS` record set of
    `domain` through the system resolver (cluster DNS) and resolve the nameserver hostnames to
-   addresses. All nameservers must be Route53 nameservers (`ns-<n>.awsdns-<nn>.<com|net|org|co.uk>`);
+   IPv4 addresses (queries go over IPv4, so clusters without IPv6 egress work). All nameservers must be Route53 nameservers (`ns-<n>.awsdns-<nn>.<com|net|org|co.uk>`);
    otherwise the domain is not delegated to Route53 and the run fails.
 5. **Check via DNS:** for each configured record, issue a DNS query for `(name, type)` directly
    against those authoritative nameservers (not a caching resolver, so the answer is never stale) and
@@ -345,6 +345,7 @@ to each managed record (external-dns style) and delete only records carrying tha
 │   ├── models.py          # pydantic models + record validation
 │   ├── config.py          # load + validate the YAML config file
 │   ├── ip_lookup.py       # determine current public IP
+│   ├── desired.py         # desired state per record in canonical presentation format
 │   ├── dns_check.py       # find authoritative nameservers, query + compare, verify after change
 │   ├── route53.py         # GetHostedZone check, ChangeResourceRecordSets
 │   ├── errors.py          # exception hierarchy (DdnsError and subclasses)
