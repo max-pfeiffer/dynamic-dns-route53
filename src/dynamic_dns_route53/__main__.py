@@ -1,0 +1,89 @@
+"""Entrypoint: `python -m dynamic_dns_route53 [--validate-only]`.
+
+This is the single place that logs the final error of a run and sets the exit code.
+"""
+
+import argparse
+import logging
+import sys
+import time
+from collections.abc import Sequence
+
+from dynamic_dns_route53 import __version__
+from dynamic_dns_route53.config import load_config
+from dynamic_dns_route53.errors import ConfigError, DdnsError
+from dynamic_dns_route53.logs import configure_logging
+from dynamic_dns_route53.settings import load_settings
+
+logger = logging.getLogger("dynamic_dns_route53")
+
+EXIT_OK = 0
+EXIT_FAILED = 1
+
+
+def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="python -m dynamic_dns_route53",
+        description="Keeps DNS records of one domain in AWS Route53 up to date.",
+    )
+    parser.add_argument(
+        "--validate-only",
+        action="store_true",
+        help="only validate the settings and the config file, without network or AWS access",
+    )
+    parser.add_argument("--version", action="version", version=__version__)
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parse_args(argv)
+    mode = "validate_only" if args.validate_only else "sync"
+    started = time.monotonic()
+    configure_logging("INFO")  # until the settings are loaded
+
+    def duration_ms() -> int:
+        return round((time.monotonic() - started) * 1000)
+
+    try:
+        settings = load_settings()
+        configure_logging(settings.log_level)
+        config = load_config(settings.config_file)
+        logger.info(
+            "config file is valid",
+            extra={
+                "event": "config_valid",
+                "config_file": str(settings.config_file),
+                "record_count": len(config.records),
+                "hosted_zone_id": config.hosted_zone_id,
+            },
+        )
+        if args.validate_only:
+            logger.info(
+                "validation finished",
+                extra={"event": "run_finished", "mode": mode, "duration_ms": duration_ms()},
+            )
+            return EXIT_OK
+        raise DdnsError("synchronising records is not implemented yet")
+    except DdnsError as exc:
+        extra = {
+            "event": "run_failed",
+            "mode": mode,
+            "duration_ms": duration_ms(),
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+        }
+        if isinstance(exc, ConfigError):
+            extra["error_count"] = len(exc.details)
+        logger.error("run failed: %s", exc, extra=extra)
+        return EXIT_FAILED
+    except Exception as exc:
+        logger.exception(
+            "run failed with an unexpected error: %s",
+            exc,
+            extra={"event": "run_failed", "mode": mode, "duration_ms": duration_ms()},
+        )
+        return EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main())
