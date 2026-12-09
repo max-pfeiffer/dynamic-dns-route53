@@ -1,0 +1,127 @@
+name: Release
+
+# release-please keeps a release PR up to date with the next version and CHANGELOG.md. Merging it
+# creates the tag and the GitHub Release; the publish jobs below run in this same workflow, because
+# tags created with GITHUB_TOKEN do not trigger other workflows.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/dynamic-dns-route53
+  CHART_REPOSITORY: oci://ghcr.io/${{ github.repository_owner }}/charts
+  # Must match the version used in ci.yml
+  HELM_VERSION: v3.22.2
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+      major: ${{ steps.release.outputs.major }}
+      minor: ${{ steps.release.outputs.minor }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          # A token other than GITHUB_TOKEN is needed so the CI checks run on the release PR
+          # (PRs opened with GITHUB_TOKEN don't trigger workflows); falls back to GITHUB_TOKEN.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  image:
+    name: publish image
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # cosign keyless signing
+    env:
+      VERSION: ${{ needs.release-please.outputs.version }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+      - name: Versions match the release
+        run: python3 .github/scripts/check_release_version.py "$VERSION"
+      - name: Install QEMU for the arm64 build
+        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
+      - name: Build for linux/amd64 and linux/arm64 with Podman
+        run: >-
+          podman build --platform linux/amd64,linux/arm64 --build-arg "VERSION=$VERSION"
+          --manifest "dynamic-dns-route53:$VERSION" .
+      - name: Smoke test both architectures
+        run: |
+          for platform in linux/amd64 linux/arm64; do
+            podman run --rm --platform "$platform" --read-only --network=none \
+              -v "$PWD/examples:/config:ro,Z" "dynamic-dns-route53:$VERSION" --validate-only
+          done
+      - name: Log in to GHCR
+        run: echo "$GHCR_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Push the manifest list
+        env:
+          MAJOR: ${{ needs.release-please.outputs.major }}
+          MINOR: ${{ needs.release-please.outputs.minor }}
+        run: |
+          podman manifest push --all --digestfile digest.txt \
+            "dynamic-dns-route53:$VERSION" "docker://$IMAGE:$VERSION"
+          for tag in "$MAJOR.$MINOR" "$MAJOR" latest; do
+            podman manifest push --all "dynamic-dns-route53:$VERSION" "docker://$IMAGE:$tag"
+          done
+          echo "pushed $IMAGE:$VERSION@$(cat digest.txt)"
+      - uses: sigstore/cosign-installer@v4
+      - name: Sign the image (keyless)
+        run: |
+          echo "$GHCR_TOKEN" | cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          cosign sign --yes "$IMAGE@$(cat digest.txt)"
+
+  chart:
+    name: publish Helm chart
+    # after the image, so a published chart never references a missing image
+    needs: [release-please, image]
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # cosign keyless signing
+    env:
+      VERSION: ${{ needs.release-please.outputs.version }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+      - name: Versions match the release
+        run: python3 .github/scripts/check_release_version.py "$VERSION"
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Package and push the chart
+        run: |
+          echo "$GHCR_TOKEN" \
+            | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm package helm/dynamic-dns-route53 --destination dist
+          helm push "dist/dynamic-dns-route53-$VERSION.tgz" "$CHART_REPOSITORY" 2>&1 | tee push.log
+          sed -n 's/^Digest: //p' push.log > digest.txt
+          test -s digest.txt
+      - uses: sigstore/cosign-installer@v4
+      - name: Sign the chart (keyless)
+        run: |
+          echo "$GHCR_TOKEN" | cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          cosign sign --yes "${CHART_REPOSITORY#oci://}/dynamic-dns-route53@$(cat digest.txt)"
