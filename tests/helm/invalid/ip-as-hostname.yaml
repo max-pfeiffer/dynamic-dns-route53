@@ -6,3 +6,5 @@ dns:
     - name: lab.example.com
       type: NS
       values: ["192.0.2.1"]
+aws:
+  existingSecret: route53-credentials

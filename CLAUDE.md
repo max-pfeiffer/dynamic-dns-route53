@@ -107,8 +107,8 @@ GitOps repo (values.yaml)  ──Argo CD / Flux──▶  ConfigMap (records.yam
   3. At runtime, where the application validates everything again before doing anything.
 - Git stores record **names, types and TTLs**, plus the hostname values of `CNAME`/`MX`/`NS`/`SRV`
   records. IP addresses are never stored in git; the application determines the IP at runtime.
-- No secrets in git: AWS access comes from IRSA / pod identity or an `aws.existingSecret` reference
-  to a Secret created outside the chart. The chart never renders credentials itself.
+- No secrets in git: AWS access comes from an IAM user whose access key is in a Secret created
+  outside the chart, referenced by `aws.existingSecret`. The chart never renders credentials itself.
 
 ### Values format
 
@@ -375,8 +375,7 @@ to each managed record (external-dns style) and delete only records carrying tha
     └── templates/
         ├── _helpers.tpl     # incl. "ddns.validate" (cross-field checks with fail)
         ├── configmap.yaml   # renders .Values.dns into records.yaml, includes ddns.validate
-        ├── cronjob.yaml     # mounts the ConfigMap at /config
-        └── serviceaccount.yaml
+        └── cronjob.yaml     # mounts the ConfigMap at /config
 ```
 
 ## Runtime settings (environment variables)
@@ -399,7 +398,7 @@ a typo like `DDNS_DRYRUN` fails instead of being ignored.
 | `DDNS_LOG_LEVEL`         | Log level                                                           | `INFO`  |
 
 AWS credentials and region use the standard boto3 chain (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-`AWS_REGION`, or IRSA / pod identity via the service account). Create the boto3 client lazily – only
+set by the chart from `aws.existingSecret`); no region is needed. Create the boto3 client lazily – only
 when step 7 is reached. Never hard-code credentials, and never log secrets.
 
 Minimal IAM permissions required (scoped to the single hosted zone ARN):
@@ -709,11 +708,10 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
 - The workload is a `batch/v1` `CronJob` (no Deployment); records are provided via the ConfigMap
   described above, mounted read-only.
 - `values.yaml` exposes at least: `schedule` (default `"*/5 * * * *"`), `dns` (see format above),
-  `image.repository/tag/pullPolicy`, `dryRun`, `logLevel`, `aws.region`, `aws.existingSecret`,
-  `serviceAccount.create/name/annotations` (for IRSA), `resources`, `nodeSelector`, `tolerations`,
+  `image.repository/tag/pullPolicy`, `dryRun`, `logLevel`, `aws.existingSecret`, `resources`,
+  `nodeSelector`, `tolerations`,
   `affinity`.
-- Values beyond the list above: `timeZone`, `imagePullSecrets`, `serviceAccount.automountToken`
-  (default `false`, the app does not use the Kubernetes API), `job.*` (`startingDeadlineSeconds`,
+- Values beyond the list above: `timeZone`, `imagePullSecrets`, `job.*` (`startingDeadlineSeconds`,
   `backoffLimit`, `activeDeadlineSeconds`, `successfulJobsHistoryLimit`, `failedJobsHistoryLimit`),
   `podAnnotations`, `podLabels`.
 - `aws.existingSecret` is mapped with explicit `secretKeyRef`s, not `envFrom`: other keys of the
@@ -722,10 +720,12 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
   with Argo CD / Flux) and Helm 4; keep both working.
 - Pod template carries the standard labels (`app.kubernetes.io/name`, `app.kubernetes.io/instance`);
   vlagent attaches Pod labels to every log entry, so logs are filterable by them.
-- **AWS credentials:** either IRSA / pod identity (service account annotations) or `aws.existingSecret`
-  – the name of a Secret created outside the chart (e.g. via External Secrets, SOPS, Sealed Secrets)
-  with keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, mounted via `envFrom`/`secretKeyRef`.
-  The chart has **no** values for inline credentials and renders no Secret.
+- **AWS credentials:** only via `aws.existingSecret` (required by the schema) – the name of a Secret
+  created outside the chart (e.g. via External Secrets, SOPS, Sealed Secrets) with the keys
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of the least-privilege IAM user (see README).
+  The chart renders no Secret and no ServiceAccount (no IRSA / pod identity – the target cluster
+  is not EKS); pods run with `automountServiceAccountToken: false`, the app doesn't use the
+  Kubernetes API.
 - **`dns` is empty by default** (`dns: {}`) and the schema requires `dns.domain`, `dns.hostedZoneId`
   and a non-empty `dns.records`, so rendering without real values fails instead of deploying an
   example config. The default `values.yaml` documents the format only in comments; the full example

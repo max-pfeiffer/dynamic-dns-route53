@@ -26,15 +26,6 @@ app.kubernetes.io/name: {{ include "ddns.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
-{{/* Service account name */}}
-{{- define "ddns.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create }}
-{{- default (include "ddns.fullname" .) .Values.serviceAccount.name }}
-{{- else }}
-{{- default "default" .Values.serviceAccount.name }}
-{{- end }}
-{{- end }}
-
 {{/* Normalised DNS name: lowercase, without trailing dot */}}
 {{- define "ddns.normalise" -}}
 {{- . | lower | trimSuffix "." }}

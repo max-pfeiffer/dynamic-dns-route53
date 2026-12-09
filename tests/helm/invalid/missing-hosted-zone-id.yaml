@@ -4,3 +4,5 @@ dns:
   records:
     - name: home.example.com
       type: A
+aws:
+  existingSecret: route53-credentials

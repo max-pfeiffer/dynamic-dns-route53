@@ -10,3 +10,5 @@ dns:
           weight: 1
           port: 5060
           target: sip.example.net
+aws:
+  existingSecret: route53-credentials

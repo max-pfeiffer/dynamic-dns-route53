@@ -7,3 +7,5 @@ dns:
       type: A
 job:
   failedJobsHistoryLimit: 0
+aws:
+  existingSecret: route53-credentials

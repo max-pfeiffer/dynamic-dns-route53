@@ -8,3 +8,5 @@ dns:
       values: ["ns.example.net"]
     - name: host.lab.example.com
       type: A
+aws:
+  existingSecret: route53-credentials

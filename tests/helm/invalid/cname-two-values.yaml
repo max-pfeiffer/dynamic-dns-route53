@@ -6,3 +6,5 @@ dns:
     - name: www.example.com
       type: CNAME
       values: ["a.example.net", "b.example.net"]
+aws:
+  existingSecret: route53-credentials

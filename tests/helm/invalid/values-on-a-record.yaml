@@ -6,3 +6,5 @@ dns:
     - name: home.example.com
       type: A
       values: ["192.0.2.1"]
+aws:
+  existingSecret: route53-credentials

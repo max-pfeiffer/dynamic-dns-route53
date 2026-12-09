@@ -6,3 +6,5 @@ dns:
     - name: example.com
       type: NS
       values: ["ns.example.net"]
+aws:
+  existingSecret: route53-credentials

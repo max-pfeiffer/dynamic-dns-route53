@@ -227,9 +227,8 @@ aws:
   existingSecret: route53-credentials
 ```
 
-The chart never renders credentials itself. On EKS you can use **IRSA** or **EKS Pod Identity**
-instead of a user: attach the same policy to a role and set `serviceAccount.annotations` (e.g.
-`eks.amazonaws.com/role-arn`) and `aws.region`.
+`aws.existingSecret` is required; the chart never renders credentials itself. The pods run without a
+service account token – the application doesn't use the Kubernetes API.
 
 ## Installation
 
@@ -282,7 +281,7 @@ Depending on your Argo CD version, `ghcr.io/max-pfeiffer/charts` has to be regis
 repository with `enableOCI: "true"`.
 
 The [chart README](https://github.com/max-pfeiffer/dynamic-dns-route53/blob/main/helm/dynamic-dns-route53/README.md)
-lists all Helm values. The most important ones: `schedule`, `dns`, `aws.existingSecret`,
+lists all Helm values. The most important ones: `schedule`, `dns`, `aws.existingSecret` (both required),
 `dryRun`, `logLevel`, `job.*` and `resources`.
 
 Verify the signature of an image:
@@ -309,8 +308,8 @@ them directly. Unknown `DDNS_*` variables are an error (typo protection).
 | `DDNS_DRY_RUN`         | `dryRun`        | Log the intended changes without applying them            | `false` |
 | `DDNS_LOG_LEVEL`       | `logLevel`      | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`         | `INFO` |
 
-AWS credentials and region come from the standard AWS SDK chain: `AWS_ACCESS_KEY_ID` /
-`AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, IRSA or pod identity.
+AWS credentials come from the standard AWS SDK chain; the chart sets `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` from `aws.existingSecret`. No region is needed, Route53 is a global service.
 
 The public IP is the address your cluster's outbound traffic comes from, so run the CronJob in the
 network whose address you want to publish.
@@ -321,8 +320,7 @@ With an egress `NetworkPolicy` / `CiliumNetworkPolicy`, allow the pods to reach:
 
 - the cluster DNS (to find the nameservers of the domain),
 - the Route53 nameservers `ns-*.awsdns-*` on port 53, **UDP and TCP**, over IPv4,
-- HTTPS to the IP lookup services and to `route53.amazonaws.com` (and STS when using IRSA / pod
-  identity).
+- HTTPS to the IP lookup services and to `route53.amazonaws.com`.
 
 ## Monitoring and logs
 

@@ -4,7 +4,7 @@
   "description": "Mirrors the field rules of the application's pydantic models (models.py). Rules across records are checked by the template ddns.validate; the application re-validates everything at runtime.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schedule", "dns", "image"],
+  "required": ["schedule", "dns", "image", "aws"],
   "definitions": {
     "hostname": {
       "description": "Fully qualified hostname: letters, digits, hyphens; no underscores, no IP address",
@@ -143,19 +143,14 @@
     "aws": {
       "type": "object",
       "additionalProperties": false,
+      "required": ["existingSecret"],
       "properties": {
-        "region": {"type": "string", "pattern": "^([a-z]{2}(-[a-z]+)+-[0-9])?$"},
-        "existingSecret": {"type": "string"}
-      }
-    },
-    "serviceAccount": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "create": {"type": "boolean"},
-        "name": {"type": "string"},
-        "annotations": {"type": "object"},
-        "automountToken": {"type": "boolean"}
+        "existingSecret": {
+          "description": "Name of a Secret (DNS subdomain name) with the AWS credentials of the IAM user",
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+        }
       }
     },
     "job": {

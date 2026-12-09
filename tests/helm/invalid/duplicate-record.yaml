@@ -7,3 +7,5 @@ dns:
       type: A
     - name: HOME.example.com.
       type: A
+aws:
+  existingSecret: route53-credentials

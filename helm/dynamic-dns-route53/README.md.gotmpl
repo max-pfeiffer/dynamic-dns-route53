@@ -41,6 +41,8 @@ source:
   targetRevision: {{ template "chart.version" . }}
   helm:
     valuesObject:
+      aws:
+        existingSecret: route53-credentials
       dns:
         domain: example.com
         hostedZoneId: Z0123456789ABCDEFGHIJ
@@ -106,10 +108,10 @@ hosted zone, and only calls them when a record differs. The
 has a least-privilege policy that also restricts the changes to upserts of exactly the configured
 record names and types, and shows how to create the IAM user.
 
-Provide the credentials either via `aws.existingSecret`: the name of a Secret with the keys
-`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart; or via IRSA / EKS
-pod identity (`serviceAccount.annotations`, e.g. `eks.amazonaws.com/role-arn`, plus `aws.region`).
-The chart never renders credentials.
+The credentials of the IAM user come from `aws.existingSecret` (required): the name of a Secret with
+the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart, e.g. with
+the External Secrets Operator, SOPS or Sealed Secrets. The chart never renders credentials. The pods
+run without a service account token, the application does not use the Kubernetes API.
 
 ## Network requirements
 
@@ -117,7 +119,7 @@ With an egress `NetworkPolicy` / `CiliumNetworkPolicy`, allow the pods to reach:
 
 - the cluster DNS (to find the nameservers of the domain),
 - the Route53 nameservers `ns-*.awsdns-*` on port 53, **UDP and TCP**, over IPv4,
-- HTTPS to the IP lookup services (`ipv4LookupUrl`, `ipv6LookupUrl`) and the Route53 / STS APIs.
+- HTTPS to the IP lookup services (`ipv4LookupUrl`, `ipv6LookupUrl`) and the Route53 API.
 
 ## Monitoring
 

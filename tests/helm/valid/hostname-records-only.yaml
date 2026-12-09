@@ -12,3 +12,5 @@ dns:
           weight: 0
           port: 5269
           target: xmpp.example.net
+aws:
+  existingSecret: route53-credentials

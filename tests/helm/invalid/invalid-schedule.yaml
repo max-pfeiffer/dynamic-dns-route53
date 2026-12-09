@@ -6,3 +6,5 @@ dns:
     - name: home.example.com
       type: A
 schedule: every 5 minutes
+aws:
+  existingSecret: route53-credentials

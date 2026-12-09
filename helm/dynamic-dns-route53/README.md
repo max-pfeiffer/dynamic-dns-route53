@@ -41,6 +41,8 @@ source:
   targetRevision: 0.1.0
   helm:
     valuesObject:
+      aws:
+        existingSecret: route53-credentials
       dns:
         domain: example.com
         hostedZoneId: Z0123456789ABCDEFGHIJ
@@ -106,10 +108,10 @@ hosted zone, and only calls them when a record differs. The
 has a least-privilege policy that also restricts the changes to upserts of exactly the configured
 record names and types, and shows how to create the IAM user.
 
-Provide the credentials either via `aws.existingSecret`: the name of a Secret with the keys
-`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart; or via IRSA / EKS
-pod identity (`serviceAccount.annotations`, e.g. `eks.amazonaws.com/role-arn`, plus `aws.region`).
-The chart never renders credentials.
+The credentials of the IAM user come from `aws.existingSecret` (required): the name of a Secret with
+the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart, e.g. with
+the External Secrets Operator, SOPS or Sealed Secrets. The chart never renders credentials. The pods
+run without a service account token, the application does not use the Kubernetes API.
 
 ## Network requirements
 
@@ -117,7 +119,7 @@ With an egress `NetworkPolicy` / `CiliumNetworkPolicy`, allow the pods to reach:
 
 - the cluster DNS (to find the nameservers of the domain),
 - the Route53 nameservers `ns-*.awsdns-*` on port 53, **UDP and TCP**, over IPv4,
-- HTTPS to the IP lookup services (`ipv4LookupUrl`, `ipv6LookupUrl`) and the Route53 / STS APIs.
+- HTTPS to the IP lookup services (`ipv4LookupUrl`, `ipv6LookupUrl`) and the Route53 API.
 
 ## Monitoring
 
@@ -134,8 +136,7 @@ Kubernetes: `>=1.27.0-0`
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity of the pods |
-| aws.existingSecret | string | `""` | Name of an existing Secret with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart (e.g. External Secrets, SOPS, Sealed Secrets). Leave empty when using IRSA / pod identity. |
-| aws.region | string | `""` | AWS region (`AWS_REGION`). Route53 is global, but STS (IRSA / pod identity) uses a regional endpoint. |
+| aws.existingSecret | string | `""` (must be set) | **Required.** Name of an existing Secret with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of the IAM user, created outside of this chart (e.g. External Secrets, SOPS, Sealed Secrets). See the [AWS access](#aws-access) section. |
 | changeTimeout | int | `180` | Max seconds until all nameservers serve a change (`DDNS_CHANGE_TIMEOUT`) |
 | dns | object | `{}` (must be set) | **Required.** The records to manage; rendered unchanged into the config file `records.yaml`. Empty by default, so the chart does not render without real values. See the [DNS records](#dns-records) section for the format. |
 | dnsTimeout | int | `5` | Timeout in seconds per DNS query (`DDNS_DNS_TIMEOUT`) |
@@ -158,9 +159,5 @@ Kubernetes: `>=1.27.0-0`
 | podLabels | object | `{}` | Additional labels of the pods |
 | resources | object | `{"limits":{"memory":"192Mi"},"requests":{"cpu":"10m","memory":"96Mi"}}` | Resources of the container |
 | schedule | string | `"*/5 * * * *"` | Cron schedule of the runs. Each run checks all records via DNS and only calls the Route53 API when a record differs. |
-| serviceAccount.annotations | object | `{}` | Annotations of the service account, e.g. `eks.amazonaws.com/role-arn` for IRSA |
-| serviceAccount.automountToken | bool | `false` | Mount the service account token. The application does not use the Kubernetes API; IRSA and pod identity inject their own token. |
-| serviceAccount.create | bool | `true` | Create a service account |
-| serviceAccount.name | string | the full name of the release | Name of the service account |
 | timeZone | string | `""` | Time zone of the schedule (CronJob `timeZone`), e.g. `Europe/Zurich`. Empty: the time zone of the kube-controller-manager, usually UTC. |
 | tolerations | list | `[]` | Tolerations of the pods |

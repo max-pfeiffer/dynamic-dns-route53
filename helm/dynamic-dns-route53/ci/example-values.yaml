@@ -48,9 +48,6 @@ dns:
     - name: ns1.lab.example.com
       type: A
 
-# AWS access via IRSA
-serviceAccount:
-  annotations:
-    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/dynamic-dns-route53
+# Secret with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY of the IAM user
 aws:
-  region: eu-central-1
+  existingSecret: route53-credentials
