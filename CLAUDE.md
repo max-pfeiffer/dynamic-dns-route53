@@ -81,8 +81,9 @@ Errors are monitored on the Kubernetes platform (failed Jobs trigger alerts), so
 - DNS query failures other than `NXDOMAIN`/`NODATA` (timeouts, `SERVFAIL`, `REFUSED`) are errors:
   retry against the other authoritative nameservers, and if all fail, fail the run – never treat an
   unreachable nameserver as "record missing".
-- The IP lookup may retry a few times (bounded, short backoff) within `DDNS_HTTP_TIMEOUT`; after that
-  it fails the run.
+- The IP lookup retries network errors and HTTP errors (at most 3 attempts, backoff 0.5 s, 1 s)
+  within `DDNS_HTTP_TIMEOUT`; after that it fails the run. An answer that is not a valid public IP of
+  the right family fails at once without retry.
 - AWS calls use botocore's built-in retries (`Config(retries={"mode": "standard"})`) for throttling
   and transient errors; once those are exhausted, the run fails. No additional retry loops.
 - Don't catch exceptions to continue; catch only to add context and re-raise. The entrypoint is the
@@ -387,7 +388,7 @@ a typo like `DDNS_DRYRUN` fails instead of being ignored.
 | `DDNS_IPV4_LOOKUP_URL`   | Service returning the public IPv4 as plain text                     | `https://checkip.amazonaws.com` |
 | `DDNS_IPV6_LOOKUP_URL`   | Service returning the public IPv6 as plain text                     | `https://api6.ipify.org` |
 | `DDNS_DNS_TIMEOUT`       | Timeout in seconds per DNS query                                    | `5` |
-| `DDNS_HTTP_TIMEOUT`      | Total timeout in seconds for the public IP lookup                   | `10` |
+| `DDNS_HTTP_TIMEOUT`      | Total timeout in seconds per public IP lookup (IPv4, IPv6), incl. retries | `10` |
 | `DDNS_CHANGE_TIMEOUT`    | Max seconds until all nameservers serve the change (step 11)        | `180` |
 | `DDNS_DRY_RUN`           | Log intended changes without applying them                          | `false` |
 | `DDNS_LOG_LEVEL`         | Log level                                                           | `INFO`  |
@@ -613,7 +614,8 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
 - Fail loudly: every error propagates to the entrypoint, is logged, and produces a non-zero exit code
   (see [Error handling](#error-handling)).
 - Validate the IP returned by the lookup service (`ipaddress` module, correct family, public/global
-  address) before writing it to DNS.
+  address, no IPv4-mapped IPv6) before writing it to DNS. The lookup uses the stdlib (`urllib`, no
+  extra HTTP dependency), reads at most 128 bytes and follows redirects only to `https` URLs.
 - Load YAML only with a `SafeLoader`; `config.py` uses a `SafeLoader` subclass that also rejects
   duplicate keys (plain `safe_load` silently keeps the last one).
 
