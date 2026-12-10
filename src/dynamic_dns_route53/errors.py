@@ -19,3 +19,11 @@ class ConfigError(DdnsError):
     def __init__(self, message: str, details: list[str] | None = None) -> None:
         super().__init__(message)
         self.details = details or [message]
+
+
+class Terminated(BaseException):
+    """The process received SIGTERM, e.g. because the Job's `activeDeadlineSeconds` was reached.
+
+    A `BaseException` (like `KeyboardInterrupt`), so no `except Exception` on the way up to the
+    entrypoint swallows it.
+    """

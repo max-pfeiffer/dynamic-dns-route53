@@ -24,6 +24,7 @@ from dynamic_dns_route53.dns_check import (
     system_resolve,
     wait_until_served,
 )
+from dynamic_dns_route53.errors import Terminated
 from dynamic_dns_route53.ip_lookup import Fetch, fetch_text, lookup_public_ips
 from dynamic_dns_route53.models import DnsConfig
 from dynamic_dns_route53.route53 import Route53, make_client, verify_hosted_zone
@@ -128,8 +129,9 @@ def run_sync(
             sleep=effects.sleep,
             clock=effects.clock,
         )
-    except DnsCheckError as exc:
-        raise DnsCheckError(f"{exc} (Route53 change id {result.change_id})") from exc
+    except (DnsCheckError, Terminated) as exc:
+        # the change was submitted and may still be applied: the id is needed to follow it up
+        raise type(exc)(f"{exc} (Route53 change id {result.change_id})") from exc
 
     for check in changes:
         result.actions[check.action] += 1

@@ -1,4 +1,6 @@
 import json
+import os
+import signal
 import socket
 from pathlib import Path
 from typing import Any
@@ -80,6 +82,26 @@ def test_unexpected_error_is_logged_with_stacktrace(
     assert line["event"] == "run_failed"
     assert line["error_type"] == "RuntimeError"
     assert "Traceback" in line["stacktrace"]
+
+
+def test_sigterm_ends_the_run_with_a_run_failed_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def killed(path: Path) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)  # the handler raises at the next bytecode
+        raise AssertionError("SIGTERM did not interrupt the run")
+
+    previous = signal.getsignal(signal.SIGTERM)
+    monkeypatch.setattr(entrypoint, "load_config", killed)
+    assert main(["--validate-only"]) == 128 + signal.SIGTERM
+    (line,) = log_lines(capsys)
+    assert line["event"] == "run_failed"
+    assert line["level"] == "error"
+    assert line["error_type"] == "Terminated"
+    assert "SIGTERM" in line["msg"]
+    assert "activeDeadlineSeconds" in line["msg"]
+    assert "stacktrace" not in line
+    assert signal.getsignal(signal.SIGTERM) == previous  # restored after the run
 
 
 def test_log_level_from_settings_applies(
