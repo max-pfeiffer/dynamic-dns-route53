@@ -5,8 +5,8 @@ description: >-
   public IP, CNAME/MX/NS/SRV records the hostnames from the values. Runs as a CronJob.
 type: application
 # version and appVersion are bumped together with pyproject.toml by release-please
-version: 0.1.1  # x-release-please-version
-appVersion: "0.1.1"  # x-release-please-version
+version: 0.1.2  # x-release-please-version
+appVersion: "0.1.2"  # x-release-please-version
 kubeVersion: ">=1.27.0-0"
 home: https://github.com/max-pfeiffer/dynamic-dns-route53
 sources:
