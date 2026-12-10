@@ -67,8 +67,12 @@ jobs:
           ref: ${{ needs.release-please.outputs.tag_name }}
       - name: Versions match the release
         run: python3 .github/scripts/check_release_version.py "$VERSION"
+      # qemu-user-static is only a virtual package since Ubuntu 26.04: the QEMU user binaries are
+      # static now, and qemu-user-binfmt registers them (with the F flag, usable in containers).
       - name: Install QEMU for the arm64 build
-        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
+        run: |
+          sudo apt-get update && sudo apt-get install -y qemu-user-binfmt
+          grep -x 'flags: .*F.*' /proc/sys/fs/binfmt_misc/qemu-aarch64
       - name: Build for linux/amd64 and linux/arm64 with Podman
         run: >-
           podman build --platform linux/amd64,linux/arm64 --build-arg "VERSION=$VERSION"

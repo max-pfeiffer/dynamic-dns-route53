@@ -584,7 +584,7 @@ Runs on every push to `main`:
    workflows, so a separate `on: push: tags` workflow would never run.)
 3. **Image:** build with **Podman** for `linux/amd64` and `linux/arm64`
    (`podman build --platform linux/amd64,linux/arm64 --manifest …`, arm64 via QEMU from the
-   `qemu-user-static` apt package, not `docker/setup-qemu-action`), smoke-test `--validate-only` on
+   `qemu-user-binfmt` apt package, not `docker/setup-qemu-action`), smoke-test `--validate-only` on
    both architectures, `podman login
    ghcr.io` with `GITHUB_TOKEN` (job permission `packages: write`), and push the manifest list to
    `ghcr.io/max-pfeiffer/dynamic-dns-route53` with the tags `X.Y.Z`, `X.Y`, `X` and `latest`
