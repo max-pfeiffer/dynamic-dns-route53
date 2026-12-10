@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/max-pfeiffer/dynamic-dns-route53/compare/v0.1.0...v0.1.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* pin cosign-installer to a full version ([0a4667e](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/0a4667eba4a3cd522f19a3e6351b669f91d963b1))
+* pin cosign-installer to a full version ([f418450](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/f41845038534b3492d2183e3a413af64f78cc54b))
+
 ## 0.1.0 (2026-12-10)
 
 
