@@ -8,3 +8,5 @@ dns:
       values: ["x.example.net"]
     - name: www.example.com
       type: AAAA
+aws:
+  existingSecret: route53-credentials

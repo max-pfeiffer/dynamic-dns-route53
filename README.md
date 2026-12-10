@@ -1,61 +1,364 @@
 # dynamic-dns-route53
 
-Keeps the DNS records of one domain in AWS Route53 up to date, as a Kubernetes CronJob:
+Keeps the DNS records of **one domain** in **AWS Route53** up to date, running as a Kubernetes
+CronJob:
 
-- `A` / `AAAA` records always point at the **current public IP** (dynamic DNS),
-- `CNAME`, `MX`, `NS` and `SRV` records point at the hostnames from your config.
+- `A` / `AAAA` records always point at the **current public IP address** (dynamic DNS),
+- `CNAME`, `MX`, `NS` and `SRV` records point at the hostnames from your configuration.
 
 The records are declared in Helm values, so DNS changes go through pull requests in a GitOps
-repository (Argo CD / Flux).
+repository and are applied by Argo CD or Flux.
+
+**Contents:** [How it works](#how-it-works) · [Configuration](#configuring-the-records) ·
+[AWS setup](#aws-setup-iam-user-with-least-privilege) · [Installation](#installation) ·
+[Runtime settings](#runtime-settings) · [Network](#network-requirements) ·
+[Monitoring](#monitoring-and-logs) · [Troubleshooting](#troubleshooting) ·
+[Local usage](#running-locally) · [Development](#development)
 
 ## How it works
 
-Each run checks every record **via DNS**, directly at the zone's authoritative Route53
-nameservers. Only if a record differs, it verifies the hosted zone and applies all changes in one
-atomic Route53 call, then waits until every nameserver serves them.
+Every run is a short one-shot Job with two strictly separated phases. Nothing is written to Route53
+until every check of phase 1 has passed.
 
-- A run where nothing changed makes **no Route53 API call** at all.
-- It only creates and updates the configured records; it never deletes records and leaves all
-  other records of the hosted zone alone.
-- Everything is validated first (Helm values schema, then the application); any error fails the
-  Job, so failures show up in your cluster monitoring. Logs are JSON lines.
+**Phase 1 – validate and plan (read-only):**
+
+1. Validate the settings and the records config file; abort on any error.
+2. Look up the current public IPv4 / IPv6 – only if `A` / `AAAA` records are configured.
+3. Find the authoritative nameservers of the domain via DNS (an `NS` lookup) and check they belong
+   to Route53.
+4. Query every configured record **directly at those nameservers** and compare values and TTL with
+   the desired state.
+5. Everything matches: done. **No Route53 API call is made**, not even AWS credentials are used.
+6. Something differs: verify the hosted zone with `GetHostedZone` – it must be public, belong to the
+   configured domain and be served by the nameservers that were just queried.
+
+**Phase 2 – apply:**
+
+7. Apply all changes with **one** `ChangeResourceRecordSets` call (`UPSERT`, atomic: all or
+   nothing).
+8. Re-query every changed record on all nameservers until they serve the new values.
+
+So a run makes **0** Route53 API calls when nothing changed and exactly **2** when records change.
+The application only creates and updates the configured records: it **never deletes** records and
+leaves all other records of the hosted zone alone. Removing an entry from the values leaves the
+record in Route53; delete it manually if needed. Values of configured records that were changed
+manually in Route53 are overwritten.
+
+Any error fails the run with a clear log line and a non-zero exit code, so the Kubernetes Job fails
+and your monitoring can alert on it. There is no partial success: e.g. if the IPv6 lookup fails,
+the `A` records are not updated either.
+
+## Configuring the records
+
+The records are the `dns` block of the Helm values; the chart renders it unchanged into the config
+file `/config/records.yaml`:
+
+```yaml
+dns:
+  domain: example.com                  # the domain of the hosted zone
+  hostedZoneId: Z0123456789ABCDEFGHIJ  # required
+  defaultTtl: 300                      # optional, 60-86400, default 300
+  records:
+    # A / AAAA: always the current public IP, no values
+    - name: example.com
+      type: A
+    - name: home.example.com
+      type: A
+      ttl: 60                          # optional, overrides defaultTtl
+    - name: vpn.example.com
+      type: AAAA
+    - name: "*.home.example.com"       # wildcard
+      type: A
+
+    # CNAME: exactly one target, not at the apex, no other record with the same name
+    - name: www.example.com
+      type: CNAME
+      values: ["home.example.com"]
+
+    # MX
+    - name: example.com
+      type: MX
+      values:
+        - preference: 10
+          host: mx1.example.net
+        - preference: 20
+          host: mx2.example.net
+
+    # SRV: the name starts with _<service>._<protocol>
+    - name: _sip._tcp.example.com
+      type: SRV
+      values:
+        - priority: 10
+          weight: 60
+          port: 5060
+          target: home.example.com
+
+    # NS: delegates a subdomain (not allowed at the apex) ...
+    - name: lab.example.com
+      type: NS
+      values: ["ns1.lab.example.com", "ns2.example.net"]
+    # ... with a glue record for its in-bailiwick nameserver
+    - name: ns1.lab.example.com
+      type: A
+```
+
+| Type    | Value                             | Source                        |
+|---------|-----------------------------------|-------------------------------|
+| `A`     | IPv4 address                      | current public IPv4 (runtime) |
+| `AAAA`  | IPv6 address                      | current public IPv6 (runtime) |
+| `CNAME` | one hostname                      | `values`                      |
+| `MX`    | `preference` + `host`             | `values`                      |
+| `NS`    | nameserver hostnames              | `values`                      |
+| `SRV`   | `priority`, `weight`, `port`, `target` | `values`                 |
+
+Other record types (`TXT`, `CAA`, `PTR`, …), alias records and routing policies are not supported
+and are rejected. Records of other types for the same names stay untouched.
+
+**Validation.** Invalid values are rejected before anything is deployed – by the chart's
+`values.schema.json` and template checks (`helm template`, Argo CD / Flux sync) – and again by the
+application before it does anything. All problems are reported at once, each naming the record.
+Among others:
+
+- record names must be inside `domain`; names and types must be unique,
+- `A`/`AAAA` records take no `values`, all other types require them,
+- no `CNAME` at the apex, next to other records of the same name, or in a loop,
+- no `NS` at the apex, no records below a delegation except its glue records,
+- `MX` hosts and `SRV` targets must be hostnames (no IP addresses, no `CNAME`s),
+- unknown keys are an error, so typos fail instead of being ignored.
+
+## AWS setup: IAM user with least privilege
+
+The application needs exactly two Route53 actions, both only on your hosted zone:
+
+| Action                              | Used for                                                       |
+|-------------------------------------|----------------------------------------------------------------|
+| `route53:GetHostedZone`             | verify the zone before writing (public, domain, nameservers)  |
+| `route53:ChangeResourceRecordSets`  | apply the changes (the application only sends `UPSERT`s)      |
+
+Both are only called when a record differs. No `ListHostedZones*`, `ListResourceRecordSets` or
+`GetChange` permission is needed: the current state is read via DNS, and the change is verified via
+DNS as well.
+
+### The policy
+
+Both actions are allowed only on your hosted zone – the user can't see or change any other zone,
+and has no other AWS permissions. Replace `Z0123456789ABCDEFGHIJ` with your hosted zone id:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ManageRecordsOfOneHostedZone",
+      "Effect": "Allow",
+      "Action": [
+        "route53:GetHostedZone",
+        "route53:ChangeResourceRecordSets"
+      ],
+      "Resource": "arn:aws:route53:::hostedzone/Z0123456789ABCDEFGHIJ"
+    }
+  ]
+}
+```
+
+The policy doesn't list record names, so it doesn't have to change when you add or remove records
+in the values.
+
+### Create the user and the access key
+
+With the AWS CLI (as an administrator), after saving the policy as `policy.json`:
+
+```console
+aws iam create-user --user-name dynamic-dns-route53
+aws iam put-user-policy --user-name dynamic-dns-route53 \
+  --policy-name route53-records --policy-document file://policy.json
+aws iam create-access-key --user-name dynamic-dns-route53
+```
+
+The user gets no console password, no group and no other policy. `create-access-key` prints the
+`AccessKeyId` and `SecretAccessKey` once – store them right away in your secret store and nowhere
+else. Rotate the key regularly (create a second key, update the secret, delete the old key).
+
+### Provide the credentials to the CronJob
+
+Create a Kubernetes Secret with exactly the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`,
+ideally through your secret management (External Secrets Operator, SOPS, Sealed Secrets) so the key
+never lands in git. Manually:
+
+```console
+kubectl -n dynamic-dns create secret generic route53-credentials \
+  --from-literal=AWS_ACCESS_KEY_ID=AKIA... \
+  --from-literal=AWS_SECRET_ACCESS_KEY=...
+```
+
+and reference it in the values:
+
+```yaml
+aws:
+  existingSecret: route53-credentials
+```
+
+`aws.existingSecret` is required; the chart never renders credentials itself. The pods run without a
+service account token – the application doesn't use the Kubernetes API.
 
 ## Installation
 
 The Helm chart is published as an OCI artifact on GHCR, the image as
-`ghcr.io/max-pfeiffer/dynamic-dns-route53`. Both are signed with cosign (keyless).
+`ghcr.io/max-pfeiffer/dynamic-dns-route53` (linux/amd64 and linux/arm64). Both are signed with
+cosign.
 
 ```console
-helm install ddns oci://ghcr.io/max-pfeiffer/charts/dynamic-dns-route53 -f values.yaml
+helm install ddns oci://ghcr.io/max-pfeiffer/charts/dynamic-dns-route53 \
+  --version <version> --namespace dynamic-dns --create-namespace -f values.yaml
 ```
+
+With Argo CD (`values.yaml` in your GitOps repository):
 
 ```yaml
-# values.yaml
-dns:
-  domain: example.com
-  hostedZoneId: Z0123456789ABCDEFGHIJ
-  records:
-    - name: home.example.com
-      type: A
-    - name: www.example.com
-      type: CNAME
-      values: ["home.example.com"]
-serviceAccount:
-  annotations:
-    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/dynamic-dns-route53
-aws:
-  region: eu-central-1
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dynamic-dns-route53
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: ghcr.io/max-pfeiffer/charts   # OCI, without oci:// prefix
+    chart: dynamic-dns-route53
+    targetRevision: <version>
+    helm:
+      valuesObject:
+        schedule: "*/5 * * * *"
+        aws:
+          existingSecret: route53-credentials
+        dns:
+          domain: example.com
+          hostedZoneId: Z0123456789ABCDEFGHIJ
+          records:
+            - name: home.example.com
+              type: A
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dynamic-dns
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
 ```
 
-See the [chart README](https://github.com/max-pfeiffer/dynamic-dns-route53/blob/main/helm/dynamic-dns-route53/README.md)
-for all record types, the values, the IAM policy and the network requirements.
+Depending on your Argo CD version, `ghcr.io/max-pfeiffer/charts` has to be registered once as a Helm
+repository with `enableOCI: "true"`.
 
-Verify the signature of the image:
+The [chart README](https://github.com/max-pfeiffer/dynamic-dns-route53/blob/main/helm/dynamic-dns-route53/README.md)
+lists all Helm values. The most important ones: `schedule`, `dns`, `aws.existingSecret` (both required),
+`dryRun`, `logLevel`, `job.*` and `resources`.
+
+Verify the signature of an image:
 
 ```console
 cosign verify ghcr.io/max-pfeiffer/dynamic-dns-route53:<version> \
-  --certificate-identity-regexp 'https://github.com/max-pfeiffer/dynamic-dns-route53/' \
+  --certificate-identity-regexp '^https://github.com/max-pfeiffer/dynamic-dns-route53/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Runtime settings
+
+The chart sets these environment variables from its values; when running the image yourself, set
+them directly. Unknown `DDNS_*` variables are an error (typo protection).
+
+| Variable               | Helm value      | Description                                               | Default |
+|------------------------|-----------------|-----------------------------------------------------------|---------|
+| `DDNS_CONFIG_FILE`     | –               | Path to the records config file                           | `/config/records.yaml` |
+| `DDNS_IPV4_LOOKUP_URL` | `ipv4LookupUrl` | HTTPS service returning the public IPv4 as plain text     | `https://checkip.amazonaws.com` |
+| `DDNS_IPV6_LOOKUP_URL` | `ipv6LookupUrl` | HTTPS service returning the public IPv6 as plain text     | `https://api6.ipify.org` |
+| `DDNS_DNS_TIMEOUT`     | `dnsTimeout`    | Seconds per DNS query                                     | `5` |
+| `DDNS_HTTP_TIMEOUT`    | `httpTimeout`   | Seconds per public IP lookup, incl. retries               | `10` |
+| `DDNS_CHANGE_TIMEOUT`  | `changeTimeout` | Max seconds until all nameservers serve a change          | `180` |
+| `DDNS_DRY_RUN`         | `dryRun`        | Log the intended changes without applying them            | `false` |
+| `DDNS_LOG_LEVEL`       | `logLevel`      | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`         | `INFO` |
+
+AWS credentials come from the standard AWS SDK chain; the chart sets `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` from `aws.existingSecret`. No region is needed, Route53 is a global service.
+
+The public IP is the address your cluster's outbound traffic comes from, so run the CronJob in the
+network whose address you want to publish.
+
+## Network requirements
+
+With an egress `NetworkPolicy` / `CiliumNetworkPolicy`, allow the pods to reach:
+
+- the cluster DNS (to find the nameservers of the domain),
+- the Route53 nameservers `ns-*.awsdns-*` on port 53, **UDP and TCP**, over IPv4,
+- HTTPS to the IP lookup services and to `route53.amazonaws.com`.
+
+## Monitoring and logs
+
+The application logs one JSON object per line to stdout. The field names fit VictoriaLogs' vlagent
+and similar collectors without extra configuration:
+
+| Field     | Content                                                                       |
+|-----------|-------------------------------------------------------------------------------|
+| `msg`     | human-readable message                                                        |
+| `time`    | RFC 3339 timestamp in UTC                                                     |
+| `level`   | `debug`, `info`, `warning`, `error`, `critical`                               |
+| `event`   | `record_unchanged`, `record_created`, `record_updated`, `record_dry_run`, `run_finished`, `run_failed`, … |
+| context   | `record_name`, `record_type`, `old_values`, `new_values`, `ttl`, `change_id`, `route53_api_calls`, `error_type`, `error`, … |
+
+Every run ends with exactly one `run_finished` line (with counts per action and the number of
+Route53 API calls) or one `run_failed` line. A failed run exits non-zero; after `job.backoffLimit`
+retries the Job fails – alert on that, e.g. with kube-state-metrics' `kube_job_failed` /
+`kube_job_status_failed`. Example LogsQL query for VictoriaLogs:
+
+```text
+kubernetes.container_name:dynamic-dns-route53 event:in(record_created, record_updated, run_failed)
+```
+
+## Troubleshooting
+
+| Error                                                   | Meaning and fix |
+|---------------------------------------------------------|-----------------|
+| `config file … is invalid`                              | The values break a rule; every problem is listed with the record it concerns. |
+| `unknown environment variable(s): DDNS_…`               | A typo in a `DDNS_*` variable. |
+| `IPv4 lookup at … failed` / `not a public address`      | The lookup service is unreachable or returned a private / CGNAT address. |
+| `… is not delegated to Route53`                         | The domain's `NS` records point to other nameservers; check the delegation at your registrar. |
+| `the name holds a CNAME …`                              | A manually created `CNAME` is in the way of a configured record; delete it in Route53. |
+| `non-authoritative answer …`                            | The record lies below a subdomain delegated elsewhere. |
+| `hosted zone … is for …, not for …` / `private zone` / `served by another hosted zone` | `hostedZoneId` doesn't match `domain` or the public delegation. |
+| `AccessDenied`                                          | The IAM policy is missing or doesn't cover the hosted zone in `hostedZoneId`. |
+| `InvalidChangeBatch: …`                                 | Route53 rejected the change, e.g. a `CNAME` next to existing records, or a record type change (`A` → `CNAME`): delete the old record manually. Nothing was changed. |
+| `the change was not served by all nameservers within …` | Route53 took longer than `changeTimeout`; the change may still be applied (the change id is logged). |
+
+Run with `dryRun: true` to see what would change without writing, and `logLevel: DEBUG` for every
+DNS query.
+
+## Running locally
+
+With [uv](https://docs.astral.sh/uv/), against your real zone:
+
+```console
+uv sync
+DDNS_CONFIG_FILE=records.yaml uv run python -m dynamic_dns_route53 --validate-only
+DDNS_CONFIG_FILE=records.yaml DDNS_DRY_RUN=true AWS_PROFILE=ddns \
+  uv run python -m dynamic_dns_route53
+```
+
+With Podman (`records.yaml` has the format of the `dns` block, without the `dns:` key; `.env`
+holds `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` and must not be committed):
+
+```console
+podman run --rm -v "$PWD/records.yaml:/config/records.yaml:ro,Z" --env-file .env \
+  ghcr.io/max-pfeiffer/dynamic-dns-route53:<version>
+```
+
+`--validate-only` needs neither network nor AWS credentials – useful in the CI of your GitOps
+repository:
+
+```console
+yq '.dns' values.yaml > records.yaml
+podman run --rm -v "$PWD/records.yaml:/config/records.yaml:ro,Z" \
+  ghcr.io/max-pfeiffer/dynamic-dns-route53:<version> --validate-only
 ```
 
 ## Development
@@ -64,16 +367,17 @@ Requires [uv](https://docs.astral.sh/uv/), Podman and Helm.
 
 ```console
 uv sync
-uv run pre-commit install
-uv run pytest
+uv run pre-commit install      # hooks: ruff, ty, helm lint, helm-docs, version sync, …
+uv run pytest                  # unit and end-to-end tests (moto, no real AWS)
 uv run pre-commit run --all-files
-DDNS_CONFIG_FILE=examples/records.yaml uv run python -m dynamic_dns_route53 --validate-only
 podman build -t dynamic-dns-route53:dev .
-tests/helm/run.sh
+tests/helm/run.sh              # chart validation tests
 ```
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/); releases,
-versions and the changelog are created by release-please.
+CI (GitHub Actions) runs all pre-commit hooks, the tests, the chart tests with Helm 3 and 4 and an
+image smoke test. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/);
+release-please creates the release pull request, the version bump and the changelog, and merging it
+publishes the image and the chart. See [CLAUDE.md](CLAUDE.md) for the detailed design.
 
 ## License
 

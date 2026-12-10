@@ -6,3 +6,5 @@ dns:
     - name: home.example.com
       type: A
       ttl: 30
+aws:
+  existingSecret: route53-credentials

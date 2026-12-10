@@ -7,3 +7,5 @@ dns:
       type: A
 job:
   activeDeadlineSeconds: 200
+aws:
+  existingSecret: route53-credentials

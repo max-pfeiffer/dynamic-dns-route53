@@ -41,6 +41,8 @@ source:
   targetRevision: {{ template "chart.version" . }}
   helm:
     valuesObject:
+      aws:
+        existingSecret: route53-credentials
       dns:
         domain: example.com
         hostedZoneId: Z0123456789ABCDEFGHIJ
@@ -100,25 +102,15 @@ Argo CD / Flux sync before anything is deployed. Among others:
 
 ## AWS access
 
-Minimal IAM policy, scoped to the hosted zone:
+The application needs only `route53:GetHostedZone` and `route53:ChangeResourceRecordSets` on the
+hosted zone, and only calls them when a record differs. The
+[project README](https://github.com/max-pfeiffer/dynamic-dns-route53#aws-setup-iam-user-with-least-privilege)
+has the least-privilege policy, limited to the hosted zone, and shows how to create the IAM user.
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": ["route53:GetHostedZone", "route53:ChangeResourceRecordSets"],
-      "Resource": "arn:aws:route53:::hostedzone/Z0123456789ABCDEFGHIJ"
-    }
-  ]
-}
-```
-
-Provide the credentials either via IRSA / EKS pod identity (`serviceAccount.annotations`, e.g.
-`eks.amazonaws.com/role-arn`, plus `aws.region`), or via `aws.existingSecret`: the name of a Secret
-with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart. The
-chart never renders credentials.
+The credentials of the IAM user come from `aws.existingSecret` (required): the name of a Secret with
+the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of this chart, e.g. with
+the External Secrets Operator, SOPS or Sealed Secrets. The chart never renders credentials. The pods
+run without a service account token, the application does not use the Kubernetes API.
 
 ## Network requirements
 
@@ -126,7 +118,7 @@ With an egress `NetworkPolicy` / `CiliumNetworkPolicy`, allow the pods to reach:
 
 - the cluster DNS (to find the nameservers of the domain),
 - the Route53 nameservers `ns-*.awsdns-*` on port 53, **UDP and TCP**, over IPv4,
-- HTTPS to the IP lookup services (`ipv4LookupUrl`, `ipv6LookupUrl`) and the Route53 / STS APIs.
+- HTTPS to the IP lookup services (`ipv4LookupUrl`, `ipv6LookupUrl`) and the Route53 API.
 
 ## Monitoring
 

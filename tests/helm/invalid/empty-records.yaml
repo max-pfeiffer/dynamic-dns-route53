@@ -3,3 +3,5 @@ dns:
   domain: example.com
   hostedZoneId: Z0123456789ABCDEFGHIJ
   records: []
+aws:
+  existingSecret: route53-credentials

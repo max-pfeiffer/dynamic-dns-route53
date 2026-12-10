@@ -7,3 +7,5 @@ dns:
       type: MX
       values:
         - host: mx.example.net
+aws:
+  existingSecret: route53-credentials

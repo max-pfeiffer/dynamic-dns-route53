@@ -6,3 +6,5 @@ dns:
     - name: home.example.com
       type: A
 dryrun: true
+aws:
+  existingSecret: route53-credentials

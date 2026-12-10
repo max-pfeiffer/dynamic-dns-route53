@@ -102,9 +102,10 @@ jobs:
           set -uo pipefail
           mkdir -p invalid
           printf 'domain: example.com\nhostedZoneId: Z1\nrecords: []\n' > invalid/records.yaml
+          # GitHub runs steps with bash -e: capture the expected failure instead of exiting
+          status=0
           podman run --rm --read-only --network=none -v "$PWD/invalid:/config:ro,Z" \
-            "$IMAGE" --validate-only > output.jsonl
-          status=$?
+            "$IMAGE" --validate-only > output.jsonl || status=$?
           cat output.jsonl
           test "$status" -eq 1
           jq -e -s 'last | .event == "run_failed" and .error_type == "ConfigError"' output.jsonl

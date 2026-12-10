@@ -5,3 +5,5 @@ dns:
   records:
     - name: example.com
       type: TXT
+aws:
+  existingSecret: route53-credentials

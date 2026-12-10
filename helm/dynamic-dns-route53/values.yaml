@@ -56,25 +56,11 @@ ipv4LookupUrl: https://checkip.amazonaws.com
 ipv6LookupUrl: https://api6.ipify.org
 
 aws:
-  # -- AWS region (`AWS_REGION`). Route53 is global, but STS (IRSA / pod identity) uses a
-  # regional endpoint.
-  region: ""
-  # -- Name of an existing Secret with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`,
-  # created outside of this chart (e.g. External Secrets, SOPS, Sealed Secrets). Leave empty when
-  # using IRSA / pod identity.
+  # -- **Required.** Name of an existing Secret with the keys `AWS_ACCESS_KEY_ID` and
+  # `AWS_SECRET_ACCESS_KEY` of the IAM user, created outside of this chart (e.g. External Secrets,
+  # SOPS, Sealed Secrets). See the [AWS access](#aws-access) section.
+  # @default -- `""` (must be set)
   existingSecret: ""
-
-serviceAccount:
-  # -- Create a service account
-  create: true
-  # -- Name of the service account
-  # @default -- the full name of the release
-  name: ""
-  # -- Annotations of the service account, e.g. `eks.amazonaws.com/role-arn` for IRSA
-  annotations: {}
-  # -- Mount the service account token. The application does not use the Kubernetes API; IRSA and
-  # pod identity inject their own token.
-  automountToken: false
 
 job:
   # -- Seconds after the scheduled time within which a missed run may still start
