@@ -604,12 +604,18 @@ Each publish job first re-checks that the tag matches the versions in `pyproject
 
 ### Secrets and one-time setup
 
-- Publishing needs no secret: everything authenticates with the workflow's `GITHUB_TOKEN`.
-- `RELEASE_PLEASE_TOKEN` (repository secret, recommended): a fine-grained personal access token or
-  GitHub App token with *Contents* and *Pull requests* read/write on this repository. release-please
-  uses it to open the release PR, because PRs opened with `GITHUB_TOKEN` don't trigger the CI
-  checks – with branch protection the release PR could then never be merged. Without the secret
-  the workflow falls back to `GITHUB_TOKEN`.
+- Publishing needs no secret: the publish jobs authenticate with the workflow's `GITHUB_TOKEN`.
+- release-please authenticates as a **GitHub App** (the release bot), because PRs opened with
+  `GITHUB_TOKEN` don't trigger the CI checks – with branch protection the release PR could then
+  never be merged. The `release-please` job mints a short-lived token with
+  `actions/create-github-app-token` (`permission-contents: write`, `permission-pull-requests: write`;
+  the job itself has `permissions: {}`) from two repository secrets:
+  - `RELEASE_BOT_CLIENT_ID`: the App's client ID,
+  - `RELEASE_BOT_PRIVATE_KEY`: a private key of the App (PEM).
+
+  The App needs the repository permissions *Contents* and *Pull requests* read/write and must be
+  installed on this repository. There is no fallback to `GITHUB_TOKEN`: without the secrets the
+  workflow fails.
 - After the first release, set both GHCR packages – `dynamic-dns-route53` (image) and
   `charts/dynamic-dns-route53` (chart) – to **public** once in the GitHub package settings (new GHCR
   packages are private, and the visibility can't be changed via the API).

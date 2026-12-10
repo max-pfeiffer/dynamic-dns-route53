@@ -1,0 +1,8 @@
+# actionlint's bundled action metadata predates actions/create-github-app-token@v3, which takes
+# `client-id` (replacing `app-id`). Ignore only those two findings for that action; remove this once
+# actionlint knows the v3 inputs.
+paths:
+  .github/workflows/release.yml:
+    ignore:
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
