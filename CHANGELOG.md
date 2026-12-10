@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2](https://github.com/max-pfeiffer/dynamic-dns-route53/compare/v0.1.1...v0.1.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* install QEMU from qemu-user-binfmt for the arm64 image build ([39fbdcc](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/39fbdcc0d09e00f3ece1d795ffb37b24c9081b49))
+* install QEMU from qemu-user-binfmt for the arm64 image build ([a52e334](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/a52e3344ed7fb1f12d33c4567c3f1d765dfdd1dd))
+
 ## [0.1.1](https://github.com/max-pfeiffer/dynamic-dns-route53/compare/v0.1.0...v0.1.1) (2026-12-10)
 
 
