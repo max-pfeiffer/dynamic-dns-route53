@@ -1,0 +1,13 @@
+# expect: backoffLimit: 2
+# 3 attempts x (10 x 2 + 180 + 60) = 780 < 800
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.com
+      type: A
+job:
+  backoffLimit: 2
+  activeDeadlineSeconds: 800
+aws:
+  existingSecret: route53-credentials

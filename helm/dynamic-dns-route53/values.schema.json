@@ -135,7 +135,12 @@
       "properties": {
         "repository": {"type": "string", "minLength": 1},
         "tag": {"type": "string"},
-        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]},
+        "digest": {
+          "description": "Image digest, e.g. sha256:<64 hex characters>; empty: use the tag",
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$"
+        }
       }
     },
     "imagePullSecrets": {"type": "array"},

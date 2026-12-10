@@ -26,6 +26,15 @@ app.kubernetes.io/name: {{ include "ddns.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
+{{/* Image reference: repository@digest if a digest is set, else repository:tag */}}
+{{- define "ddns.image" -}}
+{{- if .Values.image.digest }}
+{{- printf "%s@%s" .Values.image.repository .Values.image.digest }}
+{{- else }}
+{{- printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+{{- end }}
+{{- end }}
+
 {{/* Normalised DNS name: lowercase, without trailing dot */}}
 {{- define "ddns.normalise" -}}
 {{- . | lower | trimSuffix "." }}
@@ -94,9 +103,12 @@ validates everything again at runtime.
   {{- end }}
 {{- end }}
 
-{{- $minDeadline := add (mul (int .Values.httpTimeout) 2) (int .Values.changeTimeout) 60 }}
+{{- /* activeDeadlineSeconds limits the whole Job, so every attempt (1 + backoffLimit) must fit */}}
+{{- $perAttempt := add (mul (int .Values.httpTimeout) 2) (int .Values.changeTimeout) 60 }}
+{{- $attempts := add (int .Values.job.backoffLimit) 1 }}
+{{- $minDeadline := mul $attempts $perAttempt }}
 {{- if le (int .Values.job.activeDeadlineSeconds) $minDeadline }}
-  {{- $errors = append $errors (printf "job.activeDeadlineSeconds (%d) must be larger than httpTimeout x 2 + changeTimeout + 60 = %d" (int .Values.job.activeDeadlineSeconds) $minDeadline) }}
+  {{- $errors = append $errors (printf "job.activeDeadlineSeconds (%d) must be larger than (job.backoffLimit + 1) x (httpTimeout x 2 + changeTimeout + 60) = %d x %d = %d, it limits all attempts of a Job together" (int .Values.job.activeDeadlineSeconds) $attempts $perAttempt $minDeadline) }}
 {{- end }}
 
 {{- if $errors }}

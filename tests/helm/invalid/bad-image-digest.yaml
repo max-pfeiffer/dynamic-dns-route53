@@ -1,0 +1,11 @@
+# expect: /image/digest
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.com
+      type: A
+image:
+  digest: sha256:not-a-digest
+aws:
+  existingSecret: route53-credentials

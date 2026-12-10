@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Chart validation tests:
-#   tests/helm/valid/*.yaml   must render
+#   tests/helm/valid/*.yaml   must render; every "# expect: ..." line must appear in the output
 #   tests/helm/invalid/*.yaml must fail, with the message from the file's "# expect: ..." line
 # Exits non-zero on any unexpected result. Usage: tests/helm/run.sh [chart-dir]
 set -uo pipefail
@@ -11,7 +11,17 @@ failures=0
 
 for file in tests/helm/valid/*.yaml; do
   if output=$(helm template test "$chart" -f "$file" 2>&1); then
-    echo "ok    valid    $file"
+    missing=()
+    while IFS= read -r expected; do
+      [[ "$output" == *"$expected"* ]] || missing+=("$expected")
+    done < <(sed -n 's/^# expect: //p' "$file")
+    if ((${#missing[@]} > 0)); then
+      echo "FAIL  valid    $file: rendered, but without:"
+      printf '        %s\n' "${missing[@]}"
+      failures=$((failures + 1))
+    else
+      echo "ok    valid    $file"
+    fi
   else
     echo "FAIL  valid    $file: should render, but failed:"
     echo "$output" | sed 's/^/        /'

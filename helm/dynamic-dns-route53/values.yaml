@@ -28,6 +28,9 @@ image:
   # -- Image tag
   # @default -- the chart's `appVersion`
   tag: ""
+  # -- Image digest, e.g. `sha256:…`. If set, the image is pulled as `repository@digest` and
+  # `tag` is ignored: pins exactly the signed image instead of a movable tag.
+  digest: ""
   # -- Image pull policy
   pullPolicy: IfNotPresent
 
@@ -67,8 +70,8 @@ job:
   startingDeadlineSeconds: 120
   # -- Retries of a failed run before the Job fails (alerts fire on the failed Job)
   backoffLimit: 1
-  # -- Maximum duration of a Job in seconds. Must be larger than
-  # `httpTimeout` × 2 + `changeTimeout` + 60.
+  # -- Maximum duration of a Job in seconds, for **all** attempts together. Must be larger than
+  # (`backoffLimit` + 1) × (`httpTimeout` × 2 + `changeTimeout` + 60).
   activeDeadlineSeconds: 600
   # -- Kept successful Jobs
   successfulJobsHistoryLimit: 1
