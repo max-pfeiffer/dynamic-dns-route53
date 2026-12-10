@@ -23,7 +23,7 @@ dns:
     - name: www.example.com
       type: CNAME
       values: ["home.example.com"]
-    - name: _abc123.example.com # ACM certificate validation
+    - name: _abc123.example.com  # ACM certificate validation
       type: CNAME
       values: ["_xyz789.acm-validations.aws"]
     - name: example.com
