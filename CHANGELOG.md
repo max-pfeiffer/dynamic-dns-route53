@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.2.0](https://github.com/max-pfeiffer/dynamic-dns-route53/compare/v0.1.2...v0.2.0) (2026-12-10)
+
+
+### Features
+
+* pin the image by digest, disable service links, budget retries ([a1c4e8d](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/a1c4e8d575c3fa67a990ba92e3d760b464b2eee5))
+* pin the image by digest, disable service links, budget retries ([c47bb13](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/c47bb13903b1aea6a9cc75d1aa94737b2bf8fc7f))
+
+
+### Bug Fixes
+
+* bound DNS time per run, explain verification timeouts, log SIGTERM ([57bf239](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/57bf239b8854c5b714a354daf784ca25ff050744))
+* bound DNS time per run, explain verification timeouts, log SIGTERM ([a8b1db3](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/a8b1db3d766169466b79adeb9c7e505a49454eb6))
+* keep failure context in the logs, inject sleep into the IP lookup ([49b7950](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/49b795076fd030c15da4214a3ebea853f5dc6c97))
+* keep failure context in the logs, inject sleep into the IP lookup ([3e6f57f](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/3e6f57f24243b0584908e090b0b68839a0613a69))
+* reject wildcard NS records and nameservers named like their dele… ([7b58ae8](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/7b58ae8027c1995ea0999b74fe35ff2d69e3491c))
+* reject wildcard NS records and nameservers named like their delegation ([fafb20e](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/fafb20e1ce60844f3bd98f9fc71ed7753e4621e4))
+
+
+### Documentation
+
+* GHCR packages are public without a manual step ([40ea1ae](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/40ea1aea998d276e3832d3660cc03b197a6d4ddd))
+* GHCR packages are public without a manual step ([0c83569](https://github.com/max-pfeiffer/dynamic-dns-route53/commit/0c83569d38d172736946e8b3e3a27dce98efc619))
+
 ## [0.1.2](https://github.com/max-pfeiffer/dynamic-dns-route53/compare/v0.1.1...v0.1.2) (2026-12-10)
 
 

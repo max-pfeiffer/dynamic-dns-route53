@@ -29,7 +29,7 @@ The chart is published as an OCI artifact:
 
 ```console
 helm install ddns oci://ghcr.io/max-pfeiffer/charts/dynamic-dns-route53 \
-  --version 0.1.2 -f values.yaml
+  --version 0.2.0 -f values.yaml
 ```
 
 With Argo CD:
@@ -38,7 +38,7 @@ With Argo CD:
 source:
   repoURL: ghcr.io/max-pfeiffer/charts
   chart: dynamic-dns-route53
-  targetRevision: 0.1.2
+  targetRevision: 0.2.0
   helm:
     valuesObject:
       aws:
