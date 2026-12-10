@@ -92,7 +92,7 @@ jobs:
             podman manifest push --all "dynamic-dns-route53:$VERSION" "docker://$IMAGE:$tag"
           done
           echo "pushed $IMAGE:$VERSION@$(cat digest.txt)"
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@v4.1.4 # no floating major tag published
       - name: Sign the image (keyless)
         run: |
           echo "$GHCR_TOKEN" | cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
@@ -128,7 +128,7 @@ jobs:
           helm push "dist/dynamic-dns-route53-$VERSION.tgz" "$CHART_REPOSITORY" 2>&1 | tee push.log
           sed -n 's/^Digest: //p' push.log > digest.txt
           test -s digest.txt
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@v4.1.4 # no floating major tag published
       - name: Sign the chart (keyless)
         run: |
           echo "$GHCR_TOKEN" | cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
