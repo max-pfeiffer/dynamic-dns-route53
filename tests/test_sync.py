@@ -346,6 +346,23 @@ def test_change_not_served_in_time_reports_the_change_id(world: World) -> None:
     assert world.api_calls == ["GetHostedZone", "ChangeResourceRecordSets"]
 
 
+def test_ip_lookup_retries_use_the_injected_sleep(world: World) -> None:
+    answers: list[str | OSError] = [OSError("connection reset"), IP1]
+
+    def flaky(url: str, timeout: float) -> str:
+        answer = answers.pop(0)
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    sleeps: list[float] = []
+    effects = dataclasses.replace(world.effects(), fetch=flaky, sleep=sleeps.append)
+    settings = Settings(ipv4_lookup_url=V4_URL, ipv6_lookup_url=V6_URL)
+    run_sync(world.config({"name": "home.example.com", "type": "A"}), settings, effects)
+    assert sleeps == [0.5]  # the retry backoff went through the injected sleep
+    assert world.records()[("home.example.com.", "A")] == (300, {IP1})
+
+
 def test_termination_while_waiting_reports_the_change_id(world: World) -> None:
     world.stale_addresses = {world.addresses[world.nameservers[-1]]}
 
@@ -402,3 +419,30 @@ def test_main_fails_with_exit_code_1(
     last = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert last["event"] == "run_failed"
     assert last["error_type"] == "IpLookupError"
+    assert last["route53_api_calls"] == 0
+    assert "change_id" not in last
+
+
+def test_failed_verification_still_logs_what_was_written(
+    world: World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DDNS_CONFIG_FILE", str(write_config(tmp_path, world)))
+    monkeypatch.setenv("DDNS_IPV4_LOOKUP_URL", V4_URL)
+    monkeypatch.setenv("DDNS_CHANGE_TIMEOUT", "20")
+    world.stale_addresses = {world.addresses[world.nameservers[-1]]}
+    assert main([], world.effects()) == 1
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    events = [line["event"] for line in lines]
+    assert events.count("record_created") == 5
+    assert events.index("change_submitted") < events.index("record_created")
+    created = next(line for line in lines if line.get("record_name") == "home.example.com")
+    assert created["new_values"] == '["1.1.1.1"]'
+    failed = lines[-1]
+    assert failed["event"] == "run_failed"
+    assert failed["error_type"] == "DnsCheckError"
+    assert failed["route53_api_calls"] == 2
+    assert failed["change_id"]
+    assert failed["change_id"] in failed["msg"]

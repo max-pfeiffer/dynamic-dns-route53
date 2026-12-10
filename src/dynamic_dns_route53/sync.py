@@ -75,13 +75,19 @@ def _log_record(check: RecordCheck, event: str, action: str, message: str) -> No
 
 
 def run_sync(
-    config: DnsConfig, settings: Settings, effects: SideEffects | None = None
+    config: DnsConfig,
+    settings: Settings,
+    effects: SideEffects | None = None,
+    result: RunResult | None = None,
 ) -> RunResult:
+    """One run. Pass `result` to still see the API calls and change id if the run fails."""
     effects = effects or SideEffects()
-    result = RunResult()
+    result = RunResult() if result is None else result
 
     # --- phase 1: read-only ----------------------------------------------------------------
-    ips = lookup_public_ips(config, settings, fetch=effects.fetch)
+    ips = lookup_public_ips(
+        config, settings, fetch=effects.fetch, sleep=effects.sleep, clock=effects.clock
+    )
     desired = desired_records(config, ips)
     nameservers = discover_nameservers(config.domain, settings.dns_timeout, resolve=effects.resolve)
     checks = check_records(desired, nameservers, settings.dns_timeout, send=effects.send)
@@ -119,6 +125,13 @@ def run_sync(
     finally:
         result.route53_api_calls = route53.api_calls
 
+    # Logged once Route53 accepted the batch, before the verification: if the verification fails,
+    # these lines still show what was written.
+    for check in changes:
+        result.actions[check.action] += 1
+        verb = "created" if check.action is Action.CREATE else "updated"
+        _log_record(check, f"record_{verb}", str(check.action), f"%s {verb}")
+
     try:
         wait_until_served(
             [c.desired for c in changes],
@@ -132,9 +145,4 @@ def run_sync(
     except (DnsCheckError, Terminated) as exc:
         # the change was submitted and may still be applied: the id is needed to follow it up
         raise type(exc)(f"{exc} (Route53 change id {result.change_id})") from exc
-
-    for check in changes:
-        result.actions[check.action] += 1
-        verb = "created" if check.action is Action.CREATE else "updated"
-        _log_record(check, f"record_{verb}", str(check.action), f"%s {verb}")
     return result

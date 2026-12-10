@@ -18,7 +18,7 @@ from dynamic_dns_route53.config import load_config
 from dynamic_dns_route53.errors import ConfigError, DdnsError, Terminated
 from dynamic_dns_route53.logs import configure_logging
 from dynamic_dns_route53.settings import load_settings
-from dynamic_dns_route53.sync import SideEffects, run_sync
+from dynamic_dns_route53.sync import RunResult, SideEffects, run_sync
 
 logger = logging.getLogger("dynamic_dns_route53")
 
@@ -69,8 +69,23 @@ def _run(args: argparse.Namespace, effects: SideEffects | None) -> int:
     started = time.monotonic()
     configure_logging("INFO")  # until the settings are loaded
 
+    result = RunResult()
+
     def duration_ms() -> int:
         return round((time.monotonic() - started) * 1000)
+
+    def failed(**fields: object) -> dict[str, object]:
+        extra: dict[str, object] = {
+            "event": "run_failed",
+            "mode": mode,
+            "duration_ms": duration_ms(),
+            **fields,
+        }
+        if mode == "sync":
+            extra["route53_api_calls"] = result.route53_api_calls
+            if result.change_id is not None:
+                extra["change_id"] = result.change_id  # the change may still be applied
+        return extra
 
     try:
         settings = load_settings()
@@ -91,7 +106,7 @@ def _run(args: argparse.Namespace, effects: SideEffects | None) -> int:
                 extra={"event": "run_finished", "mode": mode, "duration_ms": duration_ms()},
             )
             return EXIT_OK
-        result = run_sync(config, settings, effects)
+        run_sync(config, settings, effects, result)
         actions = result.actions
         logger.info(
             "run finished: %d unchanged, %d created, %d updated%s, %d Route53 API call(s)",
@@ -115,36 +130,18 @@ def _run(args: argparse.Namespace, effects: SideEffects | None) -> int:
         )
         return EXIT_OK
     except DdnsError as exc:
-        extra = {
-            "event": "run_failed",
-            "mode": mode,
-            "duration_ms": duration_ms(),
-            "error_type": type(exc).__name__,
-            "error": str(exc),
-        }
+        extra = failed(error_type=type(exc).__name__, error=str(exc))
         if isinstance(exc, ConfigError):
             extra["error_count"] = len(exc.details)
         logger.error("run failed: %s", exc, extra=extra)
         return EXIT_FAILED
     except Terminated as exc:
         logger.error(
-            "run failed: %s",
-            exc,
-            extra={
-                "event": "run_failed",
-                "mode": mode,
-                "duration_ms": duration_ms(),
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            },
+            "run failed: %s", exc, extra=failed(error_type=type(exc).__name__, error=str(exc))
         )
         return EXIT_TERMINATED
     except Exception as exc:
-        logger.exception(
-            "run failed with an unexpected error: %s",
-            exc,
-            extra={"event": "run_failed", "mode": mode, "duration_ms": duration_ms()},
-        )
+        logger.exception("run failed with an unexpected error: %s", exc, extra=failed())
         return EXIT_FAILED
 
 
