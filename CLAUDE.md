@@ -292,6 +292,16 @@ file is its only source of truth.
   - Glue `A`/`AAAA` records: read them from the additional section of the referral.
 - TTL counts as a mismatch too; authoritative answers return the configured TTL, so compare exactly.
 - A wildcard record is checked by querying the literal `*.` name.
+- Known limitation – wildcard synthesis: for a name that does not exist but is covered by a
+  wildcard in the zone, Route53 synthesizes the answer from the wildcard under the queried name
+  (RFC 4592). Without DNSSEC this can't be told apart from a real record, so
+  - a configured record under a wildcard with the same type, values and TTL is reported
+    `unchanged` and never actually created (it resolves via the wildcard; if the wildcard is removed,
+    it is created by the next run),
+  - a configured non-`CNAME` record under a wildcard `CNAME` is reported as a CNAME conflict and the
+    run fails, although creating it would be allowed.
+
+  Documented in the README; don't try to work around it with extra Route53 API calls.
 
 ### Conflicts with existing records
 
@@ -463,7 +473,12 @@ Events: `config_valid`, `public_ip`, `ip_lookup_retry` (warning), `nameservers_f
 `run_finished`, `run_failed`.
 
 The `run_finished` summary carries `records_unchanged`, `records_created`, `records_updated`,
-`records_dry_run`, `route53_api_calls`, `change_id`, `dry_run`, `mode` and `duration_ms`.
+`records_dry_run`, `route53_api_calls`, `change_id`, `dry_run`, `mode` and `duration_ms`. In sync
+mode, `run_failed` carries `route53_api_calls` too, and `change_id` once a change was submitted.
+
+`record_created` / `record_updated` are logged as soon as Route53 accepted the change batch (after
+`change_submitted`), before the verification via DNS – so a failed verification still shows what
+was written. Whether all nameservers serve it is reported by `run_finished` / `run_failed`.
 
 Context fields, only when relevant: `record_name`, `record_type`, `action`
 (`unchanged`/`create`/`update`/`dry_run`), `old_values`, `new_values`, `ttl`, `hosted_zone_id`,

@@ -58,6 +58,7 @@ def test_validate_only_with_invalid_config(
     assert line["error_count"] == 1
     assert "records[1] (example.com/TXT)" in line["msg"]
     assert "stacktrace" not in line
+    assert "route53_api_calls" not in line  # only in sync mode
 
 
 def test_invalid_settings_fail(

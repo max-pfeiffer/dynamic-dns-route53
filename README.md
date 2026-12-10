@@ -308,7 +308,9 @@ and similar collectors without extra configuration:
 | context   | `record_name`, `record_type`, `old_values`, `new_values`, `ttl`, `change_id`, `route53_api_calls`, `error_type`, `error`, … |
 
 Every run ends with exactly one `run_finished` line (with counts per action and the number of
-Route53 API calls) or one `run_failed` line. A failed run exits non-zero; after `job.backoffLimit`
+Route53 API calls) or one `run_failed` line (with the number of Route53 API calls and, if a change
+was already submitted, its `change_id`). `record_created` / `record_updated` are logged as soon as
+Route53 accepted the change, before the app checks that all nameservers serve it. A failed run exits non-zero; after `job.backoffLimit`
 retries the Job fails – alert on that, e.g. with kube-state-metrics' `kube_job_failed` /
 `kube_job_status_failed`. Example LogsQL query for VictoriaLogs:
 
@@ -334,6 +336,19 @@ kubernetes.container_name:dynamic-dns-route53 event:in(record_created, record_up
 
 Run with `dryRun: true` to see what would change without writing, and `logLevel: DEBUG` for every
 DNS query.
+
+### Known limitation: records under a wildcard
+
+The app reads the current state via DNS. For a name that doesn't exist but is covered by a
+wildcard in the zone, Route53 answers from the wildcard, and that answer looks exactly like a real
+record. Two consequences:
+
+- A record below a wildcard with the same type, value and TTL (e.g. `foo.home.example.com` `A`
+  next to `*.home.example.com` `A`) is reported as unchanged and not created – it resolves through
+  the wildcard. If the wildcard is removed, the next run creates it.
+- A record below a wildcard `CNAME` (e.g. `foo.example.com` `A` next to `*.example.com` `CNAME`)
+  fails the run with `the name holds a CNAME`, although Route53 would accept it. Avoid this
+  combination, or create the record once manually.
 
 ## Running locally
 

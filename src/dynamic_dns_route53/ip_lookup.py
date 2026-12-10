@@ -164,17 +164,23 @@ def lookup_ip(
 
 
 def lookup_public_ips(
-    config: DnsConfig, settings: Settings, *, fetch: Fetch = fetch_text
+    config: DnsConfig,
+    settings: Settings,
+    *,
+    fetch: Fetch = fetch_text,
+    sleep: Sleep = time.sleep,
+    clock: Clock = time.monotonic,
 ) -> PublicIps:
     """Look up only the address families the configured records need."""
     types = {record.type for record in config.records}
+    timeout = settings.http_timeout
     ipv4 = (
-        lookup_ip(str(settings.ipv4_lookup_url), 4, settings.http_timeout, fetch=fetch)
+        lookup_ip(str(settings.ipv4_lookup_url), 4, timeout, fetch=fetch, sleep=sleep, clock=clock)
         if "A" in types
         else None
     )
     ipv6 = (
-        lookup_ip(str(settings.ipv6_lookup_url), 6, settings.http_timeout, fetch=fetch)
+        lookup_ip(str(settings.ipv6_lookup_url), 6, timeout, fetch=fetch, sleep=sleep, clock=clock)
         if "AAAA" in types
         else None
     )
