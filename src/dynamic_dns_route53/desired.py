@@ -18,6 +18,7 @@ from dynamic_dns_route53.models import (
     NsRecord,
     Record,
     SrvRecord,
+    is_below,
 )
 
 
@@ -79,7 +80,7 @@ def desired_records(config: DnsConfig, ips: PublicIps) -> list[DesiredRecord]:
             lookup, delegation = Lookup.DELEGATION, record.name
         elif isinstance(record, AddressRecord):
             for ns in delegations:
-                if record.name in ns.values and record.name.endswith("." + ns.name):
+                if record.name in ns.values and is_below(record.name, ns.name):
                     lookup, delegation = Lookup.GLUE, ns.name
         result.append(
             DesiredRecord(

@@ -341,6 +341,21 @@ def test_valid_records(records: list[dict[str, Any]]) -> None:
             id="nested-delegation",
         ),
         pytest.param(
+            config_data(ns("*.lab.example.com", "ns.x.net")),
+            "NS records can't have a wildcard name",
+            id="wildcard-ns",
+        ),
+        pytest.param(
+            config_data(ns("lab.example.com", "lab.example.com", "ns.x.net")),
+            "must not have the delegated name itself",
+            id="nameserver-is-the-delegation",
+        ),
+        pytest.param(
+            config_data(ns("lab.example.com", "lab.example.com"), a("lab.example.com")),
+            "must not have the delegated name itself",
+            id="glue-at-the-delegation",
+        ),
+        pytest.param(
             config_data(
                 cname("mail.example.com", "mx.x.net"), mx("example.com", "mail.example.com")
             ),

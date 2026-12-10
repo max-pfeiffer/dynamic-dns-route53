@@ -260,7 +260,9 @@ Per-type rules:
   may exist at or below a delegated name (it would be hidden by the delegation) – **except glue**:
   `A`/`AAAA` records whose name is one of that `NS` record's values (in-bailiwick nameservers, e.g.
   `ns1.lab.example.com` for the delegation `lab.example.com`). Glue records get the current public IP
-  like every other address record.
+  like every other address record. No wildcard name (Route53 rejects `*` in NS names), and no value
+  equal to the delegated name itself (its glue would sit at the delegation point, which the DNS
+  check can't read back), so glue is always strictly below the delegated name.
 - `MX`: `preference` 0–65535.
 - `SRV`: owner name must start with `_<service>._<proto>.` – any protocol label is accepted (e.g.
   `_tcp`, `_udp`, `_tls`, `_sctp`), both labels must start with `_`;
@@ -699,8 +701,8 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
   duplicate records (also after normalisation), unknown keys (incl. `values` on `A`/`AAAA`),
   unsupported types (e.g. `TXT`, `PTR`, `CAA`), TTL out of range, empty record list, missing/empty
   `values` on hostname types, IP literal as hostname value, CNAME at apex, CNAME with multiple values,
-  CNAME conflicting with another record of the same name, CNAME loop, NS at apex, record below an NS
-  delegation (rejected) vs. glue record (accepted), SRV with any protocol label (accepted), SRV name without `_service._proto`, MX/SRV value out of range, MX/SRV target pointing
+  CNAME conflicting with another record of the same name, CNAME loop, NS at apex, wildcard NS, NS value equal
+  to its own name, record below an NS delegation (rejected) vs. glue record (accepted), SRV with any protocol label (accepted), SRV name without `_service._proto`, MX/SRV value out of range, MX/SRV target pointing
   at a CNAME.
 
 ### Container image
@@ -754,8 +756,8 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
     per-type rules via `if`/`then` (no `values` on `A`/`AAAA`, required `values` with the right item
     shape on `CNAME`/`MX`/`NS`/`SRV`, exactly one `CNAME` value).
   - Template checks with `fail` for cross-field rules the schema can't express: record name inside
-    `domain`, duplicate `(name, type)`, CNAME at apex or sharing a name, NS at apex, records below a
-    delegation (except glue). Define them in a
+    `domain`, duplicate `(name, type)`, CNAME at apex or sharing a name, NS at apex, NS value equal to
+    its own name, records below a delegation (except glue). The schema rejects wildcard NS names. Define them in a
     named template `ddns.validate` in `_helpers.tpl` and **include it from `configmap.yaml`** (see the
     example above) – a helper that no rendered template includes never runs.
   - Keep chart validation and the pydantic models consistent; the application remains the

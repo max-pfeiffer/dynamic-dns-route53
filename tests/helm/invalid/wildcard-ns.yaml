@@ -1,0 +1,10 @@
+# expect: /dns/records/0/name
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: "*.lab.example.com"
+      type: NS
+      values: ["ns.example.net"]
+aws:
+  existingSecret: route53-credentials

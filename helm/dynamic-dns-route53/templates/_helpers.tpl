@@ -63,6 +63,9 @@ validates everything again at runtime.
       {{- range .values }}
         {{- $servers = append $servers (include "ddns.normalise" .) }}
       {{- end }}
+      {{- if has $name $servers }}
+        {{- $errors = append $errors (printf "%s: a nameserver of the delegation must not have the delegated name itself, use a name below it, e.g. ns1.%s" $label $name) }}
+      {{- end }}
       {{- $delegations = append $delegations (dict "name" $name "servers" $servers) }}
     {{- end }}
   {{- end }}

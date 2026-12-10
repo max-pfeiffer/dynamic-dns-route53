@@ -97,7 +97,8 @@ Argo CD / Flux sync before anything is deployed. Among others:
 
 - every record name must be inside `domain`, no duplicate name and type,
 - no `CNAME` at the apex or next to other records of the same name,
-- no `NS` at the apex, no records below a delegation except its glue records,
+- no `NS` at the apex or with a wildcard name, no records below a delegation except its glue
+  records, and no nameserver named like the delegation itself (use e.g. `ns1.lab.example.com`),
 - `A`/`AAAA` records have no `values`, the other types require them.
 
 ## AWS access
