@@ -122,7 +122,8 @@ Among others:
 - record names must be inside `domain`; names and types must be unique,
 - `A`/`AAAA` records take no `values`, all other types require them,
 - no `CNAME` at the apex, next to other records of the same name, or in a loop,
-- no `NS` at the apex, no records below a delegation except its glue records,
+- no `NS` at the apex or with a wildcard name, no records below a delegation except its glue
+  records, and no nameserver named like the delegation itself (use e.g. `ns1.lab.example.com`),
 - `MX` hosts and `SRV` targets must be hostnames (no IP addresses, no `CNAME`s),
 - unknown keys are an error, so typos fail instead of being ignored.
 

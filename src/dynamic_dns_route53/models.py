@@ -148,6 +148,24 @@ class NsRecord(_Record):
     type: Literal["NS"]
     values: Annotated[list[Hostname], Field(min_length=1), AfterValidator(_unique)]
 
+    @field_validator("name")
+    @classmethod
+    def _no_wildcard(cls, name: str) -> str:
+        if name.startswith("*."):
+            raise ValueError("NS records can't have a wildcard name (Route53 rejects them)")
+        return name
+
+    @model_validator(mode="after")
+    def _nameserver_is_not_the_delegation_itself(self) -> Self:
+        # Its glue would be an A/AAAA record at the delegation point itself, which the DNS
+        # check can't read back reliably.
+        if self.name in self.values:
+            raise ValueError(
+                "a nameserver of the delegation must not have the delegated name itself, "
+                f"use a name below it, e.g. ns1.{self.name}"
+            )
+        return self
+
 
 class MxValue(_Model):
     preference: Uint16
@@ -216,8 +234,12 @@ class DnsConfig(_Model):
 # --- rules spanning several records ----------------------------------------------------------
 
 
+def is_below(name: str, parent: str) -> bool:
+    return name.endswith("." + parent)
+
+
 def _is_at_or_below(name: str, parent: str) -> bool:
-    return name == parent or name.endswith("." + parent)
+    return name == parent or is_below(name, parent)
 
 
 def _cross_record_errors(config: DnsConfig) -> Iterator[str]:
@@ -285,7 +307,9 @@ def _delegation_errors(domain: str, records: list[Record]) -> Iterator[str]:
             if record is ns or not _is_at_or_below(record.name, ns.name):
                 continue
             if isinstance(record, AddressRecord) and record.name in ns.values:
-                continue  # glue record of an in-bailiwick nameserver of this delegation
+                # glue record of an in-bailiwick nameserver of this delegation; never at the
+                # delegated name itself, NsRecord rejects that nameserver name
+                continue
             yield (
                 f"{record_label(record)}: the record is at or below the delegation "
                 f"{ns.name}/NS and would be hidden by it (only glue A/AAAA records of the "

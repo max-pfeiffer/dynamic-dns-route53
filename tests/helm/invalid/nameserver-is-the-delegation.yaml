@@ -1,0 +1,12 @@
+# expect: lab.example.com/NS: a nameserver of the delegation must not have the delegated name itself
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: lab.example.com
+      type: NS
+      values: ["lab.example.com", "ns.example.net"]
+    - name: lab.example.com
+      type: A
+aws:
+  existingSecret: route53-credentials
