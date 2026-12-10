@@ -113,6 +113,19 @@ the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of thi
 the External Secrets Operator, SOPS or Sealed Secrets. The chart never renders credentials. The pods
 run without a service account token, the application does not use the Kubernetes API.
 
+### Pinning the image by digest
+
+Releases push the tags `X.Y.Z`, `X.Y`, `X` and `latest` and sign the image by digest with cosign
+(keyless, GitHub OIDC). To deploy exactly the signed image, set `image.digest` – the tag is then
+ignored:
+
+```console
+skopeo inspect --format '{{.Digest}}' docker://ghcr.io/max-pfeiffer/dynamic-dns-route53:X.Y.Z
+cosign verify ghcr.io/max-pfeiffer/dynamic-dns-route53@sha256:… \
+  --certificate-identity-regexp '^https://github.com/max-pfeiffer/dynamic-dns-route53/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 ## Network requirements
 
 With an egress `NetworkPolicy` / `CiliumNetworkPolicy`, allow the pods to reach:
@@ -142,13 +155,14 @@ Kubernetes: `>=1.27.0-0`
 | dnsTimeout | int | `5` | Timeout in seconds per DNS query (`DDNS_DNS_TIMEOUT`) |
 | dryRun | bool | `false` | Log the intended changes without applying them (`DDNS_DRY_RUN`) |
 | httpTimeout | int | `10` | Timeout in seconds per public IP lookup, incl. retries (`DDNS_HTTP_TIMEOUT`) |
+| image.digest | string | `""` | Image digest, e.g. `sha256:…`. If set, the image is pulled as `repository@digest` and `tag` is ignored: pins exactly the signed image instead of a movable tag. |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | image.repository | string | `"ghcr.io/max-pfeiffer/dynamic-dns-route53"` | Container image repository |
 | image.tag | string | the chart's `appVersion` | Image tag |
 | imagePullSecrets | list | `[]` | Image pull secrets for a private registry |
 | ipv4LookupUrl | string | `"https://checkip.amazonaws.com"` | HTTPS service returning the public IPv4 as plain text (`DDNS_IPV4_LOOKUP_URL`) |
 | ipv6LookupUrl | string | `"https://api6.ipify.org"` | HTTPS service returning the public IPv6 as plain text (`DDNS_IPV6_LOOKUP_URL`) |
-| job.activeDeadlineSeconds | int | `600` | Maximum duration of a Job in seconds. Must be larger than `httpTimeout` × 2 + `changeTimeout` + 60. |
+| job.activeDeadlineSeconds | int | `600` | Maximum duration of a Job in seconds, for **all** attempts together. Must be larger than (`backoffLimit` + 1) × (`httpTimeout` × 2 + `changeTimeout` + 60). |
 | job.backoffLimit | int | `1` | Retries of a failed run before the Job fails (alerts fire on the failed Job) |
 | job.failedJobsHistoryLimit | int | `3` | Kept failed Jobs (at least 1, so failures stay visible) |
 | job.startingDeadlineSeconds | int | `120` | Seconds after the scheduled time within which a missed run may still start |

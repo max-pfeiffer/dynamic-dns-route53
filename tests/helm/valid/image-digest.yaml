@@ -1,0 +1,12 @@
+# expect: image: "ghcr.io/max-pfeiffer/dynamic-dns-route53@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.com
+      type: A
+image:
+  tag: "9.9.9"  # ignored when a digest is set
+  digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+aws:
+  existingSecret: route53-credentials

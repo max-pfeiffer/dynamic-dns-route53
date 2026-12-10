@@ -739,7 +739,8 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
 - The workload is a `batch/v1` `CronJob` (no Deployment); records are provided via the ConfigMap
   described above, mounted read-only.
 - `values.yaml` exposes at least: `schedule` (default `"*/5 * * * *"`), `dns` (see format above),
-  `image.repository/tag/pullPolicy`, `dryRun`, `logLevel`, `aws.existingSecret`, `resources`,
+  `image.repository/tag/digest/pullPolicy` (a set `digest` renders `repository@digest` and
+  ignores `tag`, so GitOps can pin the signed image), `dryRun`, `logLevel`, `aws.existingSecret`, `resources`,
   `nodeSelector`, `tolerations`,
   `affinity`.
 - Values beyond the list above: `timeZone`, `imagePullSecrets`, `job.*` (`startingDeadlineSeconds`,
@@ -756,7 +757,8 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of the least-privilege IAM user (see README).
   The chart renders no Secret and no ServiceAccount (no IRSA / pod identity – the target cluster
   is not EKS); pods run with `automountServiceAccountToken: false`, the app doesn't use the
-  Kubernetes API.
+  Kubernetes API, and with `enableServiceLinks: false`: service environment variables of a Service
+  named `ddns*` in the namespace would be unknown `DDNS_*` variables and fail every run.
 - **`dns` is empty by default** (`dns: {}`) and the schema requires `dns.domain`, `dns.hostedZoneId`
   and a non-empty `dns.records`, so rendering without real values fails instead of deploying an
   example config. The default `values.yaml` documents the format only in comments; the full example
@@ -777,7 +779,8 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
     example above) – a helper that no rendered template includes never runs.
   - Keep chart validation and the pydantic models consistent; the application remains the
     authoritative validator.
-  - Tests: `tests/helm/valid/` (must render) and `tests/helm/invalid/` (must fail, one violated rule
+  - Tests: `tests/helm/valid/` (must render; each `# expect: <text>` line must appear in the
+    rendered output) and `tests/helm/invalid/` (must fail, one violated rule
     per file, named after the rule, with a first line `# expect: <part of the error message>`), run
     by `tests/helm/run.sh`; a file that fails with another message counts as a failure. Don't put failing fixtures in `ci/` –
     chart-testing (`ct`) treats every file there as a valid values file. `ci/` must contain at least
@@ -789,8 +792,9 @@ Depending on the Argo CD version, the OCI repository must be declared once as a 
   - Small `backoffLimit` (default `1`); alerting fires on the **Job** failing (`kube_job_failed` /
     `kube_job_status_failed`), not on single pod failures.
   - `failedJobsHistoryLimit` ≥ 1 (default `3`) and `successfulJobsHistoryLimit` (default `1`).
-  - `activeDeadlineSeconds` default `600`. A check in `ddns.validate` fails if it is not larger than
-    `httpTimeout` × 2 (IPv4 + IPv6) + `changeTimeout` + 60 s margin for the DNS queries (an
+  - `activeDeadlineSeconds` default `600`. It limits the whole Job, all attempts together, so a
+    check in `ddns.validate` fails if it is not larger than (`backoffLimit` + 1) ×
+    (`httpTimeout` × 2 (IPv4 + IPv6) + `changeTimeout` + 60 s margin for the DNS queries) (an
     unreachable nameserver costs one `dnsTimeout` per run and the verification never waits past
     `changeTimeout`, so DNS needs no per-record budget). If the deadline is hit anyway, the SIGTERM
     still produces a `run_failed` line.

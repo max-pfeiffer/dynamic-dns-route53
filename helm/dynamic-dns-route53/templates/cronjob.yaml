@@ -38,6 +38,9 @@ spec:
           restartPolicy: Never
           # The application does not use the Kubernetes API: no service account token
           automountServiceAccountToken: false
+          # No service environment variables: a Service named ddns* in the namespace would inject
+          # DDNS_* variables, and unknown DDNS_* variables fail the run
+          enableServiceLinks: false
           {{- with .Values.imagePullSecrets }}
           imagePullSecrets:
             {{- toYaml . | nindent 12 }}
@@ -50,7 +53,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: {{ include "ddns.name" . }}
-              image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+              image: {{ include "ddns.image" . | quote }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               env:
                 - name: DDNS_CONFIG_FILE

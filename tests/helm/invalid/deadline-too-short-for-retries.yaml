@@ -1,0 +1,11 @@
+# expect: job.activeDeadlineSeconds (600) must be larger than (job.backoffLimit + 1) x (httpTimeout x 2 + changeTimeout + 60) = 3 x 260 = 780
+dns:
+  domain: example.com
+  hostedZoneId: Z0123456789ABCDEFGHIJ
+  records:
+    - name: home.example.com
+      type: A
+job:
+  backoffLimit: 2
+aws:
+  existingSecret: route53-credentials

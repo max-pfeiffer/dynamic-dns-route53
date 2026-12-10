@@ -1,3 +1,5 @@
+# expect: enableServiceLinks: false
+# expect: image: "ghcr.io/max-pfeiffer/dynamic-dns-route53:
 dns:
   domain: example.com
   hostedZoneId: Z0123456789ABCDEFGHIJ

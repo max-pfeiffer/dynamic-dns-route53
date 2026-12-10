@@ -113,6 +113,19 @@ the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, created outside of thi
 the External Secrets Operator, SOPS or Sealed Secrets. The chart never renders credentials. The pods
 run without a service account token, the application does not use the Kubernetes API.
 
+### Pinning the image by digest
+
+Releases push the tags `X.Y.Z`, `X.Y`, `X` and `latest` and sign the image by digest with cosign
+(keyless, GitHub OIDC). To deploy exactly the signed image, set `image.digest` – the tag is then
+ignored:
+
+```console
+skopeo inspect --format '{{"{{"}}.Digest{{"}}"}}' docker://ghcr.io/max-pfeiffer/dynamic-dns-route53:X.Y.Z
+cosign verify ghcr.io/max-pfeiffer/dynamic-dns-route53@sha256:… \
+  --certificate-identity-regexp '^https://github.com/max-pfeiffer/dynamic-dns-route53/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 ## Network requirements
 
 With an egress `NetworkPolicy` / `CiliumNetworkPolicy`, allow the pods to reach:
