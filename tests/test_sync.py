@@ -61,6 +61,20 @@ def rrsets(client: Route53Client, zone_id: str) -> dict[tuple[str, str], tuple[i
     return result
 
 
+def _closest_delegation(
+    zone: dict[tuple[str, str], tuple[int, set[str]]], name: str, apex: str = "example.com."
+) -> str | None:
+    """The NS record set below the apex at or above `name`, if any."""
+    labels = name.split(".")
+    for index in range(len(labels)):
+        candidate = ".".join(labels[index:])
+        if candidate == apex or not candidate.endswith("." + apex):
+            return None
+        if (candidate, "NS") in zone:
+            return candidate
+    return None
+
+
 class World:
     """moto Route53 + fake DNS + fake IP lookup + a spy that records every Route53 API call."""
 
@@ -93,8 +107,22 @@ class World:
         question = query.question[0]
         name, rdtype = question.name.to_text(), dns.rdatatype.to_text(question.rdtype)
         response = dns.message.make_response(query)
-        response.flags |= dns.flags.AA
         zone = {} if address in self.stale_addresses else rrsets(self.reader, self.zone_id)
+        delegation = _closest_delegation(zone, name)
+        if delegation is not None:
+            # Like Route53: a name at or below a delegation gets a referral (no AA flag) with the
+            # NS set in the authority section and glue of in-bailiwick nameservers as additional.
+            ttl, servers = zone[(delegation, "NS")]
+            response.authority.append(dns.rrset.from_text(delegation, ttl, "IN", "NS", *servers))
+            for server in sorted(servers):
+                for glue_type in ("A", "AAAA"):
+                    if server.endswith("." + delegation) and (server, glue_type) in zone:
+                        glue_ttl, glue = zone[(server, glue_type)]
+                        response.additional.append(
+                            dns.rrset.from_text(server, glue_ttl, "IN", glue_type, *glue)
+                        )
+            return response
+        response.flags |= dns.flags.AA
         if (name, rdtype) in zone:
             ttl, values = zone[(name, rdtype)]
             response.answer.append(dns.rrset.from_text(name, ttl, "IN", rdtype, *values))
@@ -233,6 +261,58 @@ def test_dry_run_without_changes_makes_no_api_call(world: World) -> None:
 def test_aaaa_records_use_the_public_ipv6(world: World) -> None:
     world.run(world.config({"name": "vpn.example.com", "type": "AAAA"}))
     assert world.records()[("vpn.example.com.", "AAAA")] == (300, {IPV6})
+
+
+# --- delegations and glue: read from Route53's referrals ------------------------------------
+
+DELEGATION = {
+    "name": "lab.example.com",
+    "type": "NS",
+    "values": ["ns1.lab.example.com", "ns.example.net"],
+}
+GLUE = {"name": "ns1.lab.example.com", "type": "A"}
+
+
+def test_delegation_and_glue_are_created_verified_and_then_unchanged(world: World) -> None:
+    config = world.config(DELEGATION, GLUE)
+    result = world.run(config)  # verification only passes if the referral is read correctly
+    assert world.api_calls == ["GetHostedZone", "ChangeResourceRecordSets"]
+    assert result.actions == {"create": 2}
+    records = world.records()
+    assert records[("lab.example.com.", "NS")] == (300, {"ns1.lab.example.com.", "ns.example.net."})
+    assert records[("ns1.lab.example.com.", "A")] == (300, {IP1})
+
+    result = world.run(config)
+    assert world.api_calls == []
+    assert result.actions == {"unchanged": 2}
+
+
+def test_glue_follows_the_ip_change(world: World) -> None:
+    config = world.config(DELEGATION, GLUE)
+    world.run(config)
+    world.ips[V4_URL] = IP2
+    result = world.run(config)
+    assert world.api_calls == ["GetHostedZone", "ChangeResourceRecordSets"]
+    assert result.actions == {"update": 1, "unchanged": 1}
+    assert world.records()[("ns1.lab.example.com.", "A")] == (300, {IP2})
+
+
+def test_changed_delegation_is_updated(world: World) -> None:
+    world.run(world.config(DELEGATION, GLUE))
+    moved = {**DELEGATION, "values": ["ns1.lab.example.com", "ns2.example.net"], "ttl": 600}
+    result = world.run(world.config(moved, GLUE))
+    assert result.actions == {"update": 1, "unchanged": 1}
+    assert world.records()[("lab.example.com.", "NS")] == (
+        600,
+        {"ns1.lab.example.com.", "ns2.example.net."},
+    )
+
+
+def test_record_below_a_manual_delegation_fails_before_any_api_call(world: World) -> None:
+    world.put("lab.example.com.", "NS", 300, "ns.example.net.")
+    with pytest.raises(DnsCheckError, match=r"host.lab.example.com/A: non-authoritative answer"):
+        world.run(world.config({"name": "host.lab.example.com", "type": "A"}))
+    assert world.api_calls == []
 
 
 # --- ownership -------------------------------------------------------------------------------
