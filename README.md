@@ -328,7 +328,8 @@ kubernetes.container_name:dynamic-dns-route53 event:in(record_created, record_up
 | `hosted zone … is for …, not for …` / `private zone` / `served by another hosted zone` | `hostedZoneId` doesn't match `domain` or the public delegation. |
 | `AccessDenied`                                          | The IAM policy is missing or doesn't cover the hosted zone in `hostedZoneId`. |
 | `InvalidChangeBatch: …`                                 | Route53 rejected the change, e.g. a `CNAME` next to existing records, or a record type change (`A` → `CNAME`): delete the old record manually. Nothing was changed. |
-| `the change was not served by all nameservers within …` | Route53 took longer than `changeTimeout`; the change may still be applied (the change id is logged). |
+| `the change was not served by all nameservers within …` | Route53 took longer than `changeTimeout`, or a nameserver is unreachable; each pending record is listed with what the nameserver returned. The change may still be applied (the change id is logged). |
+| `terminated by SIGTERM …`                               | The pod was stopped, usually because `job.activeDeadlineSeconds` was reached. If a change id is logged, the change may still be applied. |
 
 Run with `dryRun: true` to see what would change without writing, and `logLevel: DEBUG` for every
 DNS query.

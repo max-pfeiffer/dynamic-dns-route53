@@ -1,6 +1,7 @@
 """End-to-end runs against moto (Route53) and a fake authoritative nameserver that serves the
 moto zone, so a second run sees what the first one wrote."""
 
+import dataclasses
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,6 +19,7 @@ from moto import mock_aws
 
 from dynamic_dns_route53.__main__ import main
 from dynamic_dns_route53.dns_check import DnsCheckError
+from dynamic_dns_route53.errors import Terminated
 from dynamic_dns_route53.ip_lookup import IpLookupError
 from dynamic_dns_route53.models import DnsConfig
 from dynamic_dns_route53.route53 import Route53Error
@@ -342,6 +344,18 @@ def test_change_not_served_in_time_reports_the_change_id(world: World) -> None:
     with pytest.raises(DnsCheckError, match=r"not served by all nameservers.*change id \w+"):
         world.run(change_timeout=20)
     assert world.api_calls == ["GetHostedZone", "ChangeResourceRecordSets"]
+
+
+def test_termination_while_waiting_reports_the_change_id(world: World) -> None:
+    world.stale_addresses = {world.addresses[world.nameservers[-1]]}
+
+    def terminated(seconds: float) -> None:
+        raise Terminated("terminated by SIGTERM")
+
+    effects = dataclasses.replace(world.effects(), sleep=terminated)
+    settings = Settings(ipv4_lookup_url=V4_URL, ipv6_lookup_url=V6_URL)
+    with pytest.raises(Terminated, match=r"terminated by SIGTERM \(Route53 change id \w+\)"):
+        run_sync(world.config(), settings, effects)
 
 
 # --- through the entrypoint ------------------------------------------------------------------

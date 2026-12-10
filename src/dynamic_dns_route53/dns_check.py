@@ -82,6 +82,10 @@ class _ConflictError(DnsCheckError):
     """A conflict in the zone; collected for all records before failing."""
 
 
+class _UnreachableError(DnsCheckError):
+    """No asked nameserver gave a usable answer (timeout, network error, SERVFAIL, ...)."""
+
+
 # --- transport -------------------------------------------------------------------------------
 
 
@@ -190,23 +194,43 @@ def observe(
     timeout: float,
     *,
     send: Send = send_query,
+    failed: set[str] | None = None,
+    deadline: float | None = None,
+    clock: Clock = time.monotonic,
 ) -> Observed:
-    """Ask the nameservers one by one until one gives a usable answer."""
+    """Ask the nameservers one by one until one gives a usable answer.
+
+    `failed` holds the addresses that failed earlier in the run: they are asked last, so an
+    unreachable nameserver costs one timeout per run instead of one per record. No query waits
+    beyond `deadline` (a `clock()` value).
+    """
+    failed = set() if failed is None else failed
+    candidates = [(ns.name, address) for ns in nameservers for address in ns.addresses]
+    candidates.sort(key=lambda candidate: candidate[1] in failed)  # stable: keeps the order
     errors = []
-    for nameserver in nameservers:
-        for address in nameserver.addresses:
-            server = f"{nameserver.name} ({address})"
-            try:
-                response = send(_make_query(record), address, timeout)
-            except (dns.exception.DNSException, OSError) as exc:
-                errors.append(f"{server}: {type(exc).__name__} {exc}".strip())
-                continue
-            rcode = response.rcode()
-            if rcode not in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN):
-                errors.append(f"{server}: {dns.rcode.to_text(rcode)}")
-                continue
-            return _interpret(record, response, server)
-    raise DnsCheckError(
+    for name, address in candidates:
+        server = f"{name} ({address})"
+        query_timeout = timeout
+        if deadline is not None:
+            remaining = deadline - clock()
+            if remaining <= 0:
+                errors.append(f"{server}: not asked, the time limit is reached")
+                break
+            query_timeout = min(timeout, remaining)
+        try:
+            response = send(_make_query(record), address, query_timeout)
+        except (dns.exception.DNSException, OSError) as exc:
+            errors.append(f"{server}: {type(exc).__name__} {exc}".strip())
+            failed.add(address)
+            continue
+        rcode = response.rcode()
+        if rcode not in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN):
+            errors.append(f"{server}: {dns.rcode.to_text(rcode)}")
+            failed.add(address)
+            continue
+        failed.discard(address)
+        return _interpret(record, response, server)
+    raise _UnreachableError(
         f"{record.label}: no authoritative nameserver answered: {'; '.join(errors)}"
     )
 
@@ -223,9 +247,11 @@ def check_records(
 ) -> list[RecordCheck]:
     """Compare every record with DNS. All conflicts are collected, then the run fails."""
     checks, conflicts = [], []
+    failed: set[str] = set()  # shared by all records: a dead nameserver is skipped after once
     for record in records:
         try:
-            checks.append(RecordCheck(record, observe(record, nameservers, timeout, send=send)))
+            observed = observe(record, nameservers, timeout, send=send, failed=failed)
+            checks.append(RecordCheck(record, observed))
         except _ConflictError as exc:
             conflicts.append(str(exc))
     if conflicts:
@@ -233,6 +259,16 @@ def check_records(
             f"{len(conflicts)} conflict(s) with existing records: " + "; ".join(conflicts)
         )
     return checks
+
+
+def _describe(record: DesiredRecord, observed: Observed) -> str:
+    def state(values: frozenset[str], ttl: int | None) -> str:
+        return f"{', '.join(sorted(values))} (TTL {ttl})"
+
+    expected = state(record.values, record.ttl)
+    if observed.values is None:
+        return f"the record does not exist yet, expected {expected}"
+    return f"serves {state(observed.values, observed.ttl)}, expected {expected}"
 
 
 def wait_until_served(
@@ -246,25 +282,45 @@ def wait_until_served(
     clock: Clock = time.monotonic,
     poll_interval: float = POLL_INTERVAL_SECONDS,
 ) -> None:
-    """Poll every nameserver until it serves every changed record as desired."""
+    """Poll every nameserver until it serves every changed record as desired.
+
+    Takes at most `change_timeout` (plus `poll_interval` rounding): queries never wait beyond the
+    deadline, and a nameserver that does not answer is asked once per round, not once per record.
+    On timeout, the error names every record still pending with the last reason seen for it.
+    """
     deadline = clock() + change_timeout
-    pending = [(record, ns) for record in records for ns in nameservers]
+    # (record, nameserver) -> why it is not done yet
+    pending = {(record, ns): "not asked yet" for record in records for ns in nameservers}
     while True:
-        still_pending = []
-        for record, nameserver in pending:
-            try:
-                observed = observe(record, [nameserver], timeout, send=send)
-            except DnsCheckError:
-                still_pending.append((record, nameserver))
+        unreachable: dict[str, str] = {}  # nameserver name -> error, in this round
+        for record, nameserver in list(pending):
+            key = (record, nameserver)
+            if nameserver.name in unreachable:
+                pending[key] = unreachable[nameserver.name]
                 continue
-            if _action(record, observed) is not Action.UNCHANGED:
-                still_pending.append((record, nameserver))
-        pending = still_pending
+            try:
+                observed = observe(
+                    record, [nameserver], timeout, send=send, deadline=deadline, clock=clock
+                )
+            except _UnreachableError as exc:
+                pending[key] = unreachable[nameserver.name] = _reason(record, exc)
+                continue
+            except DnsCheckError as exc:
+                pending[key] = _reason(record, exc)
+                continue
+            if _action(record, observed) is Action.UNCHANGED:
+                del pending[key]
+            else:
+                pending[key] = _describe(record, observed)
         if not pending:
             return
         if clock() + poll_interval > deadline:
             raise DnsCheckError(
                 f"the change was not served by all nameservers within {change_timeout:g} s: "
-                + ", ".join(f"{r.label} on {ns.name}" for r, ns in pending)
+                + "; ".join(f"{r.label} on {ns.name}: {why}" for (r, ns), why in pending.items())
             )
         sleep(poll_interval)
+
+
+def _reason(record: DesiredRecord, exc: DnsCheckError) -> str:
+    return str(exc).removeprefix(f"{record.label}: ")

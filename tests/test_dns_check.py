@@ -274,6 +274,18 @@ def test_next_nameserver_is_tried(first: Responder) -> None:
     assert [address for address, _ in fake.queries] == ["192.0.2.1", "192.0.2.2"]
 
 
+def test_unreachable_nameserver_is_asked_last_for_the_following_records() -> None:
+    fake = FakeDns(
+        **{
+            "192_0_2_1": failing(dns.exception.Timeout()),
+            "192_0_2_2": answer(rrset("home.example.com.", "A", 60, "1.1.1.1")),
+        }
+    )
+    check_records([HOME_A, HOME_A, HOME_A], NAMESERVERS, 5, send=fake)
+    # one timeout per run, not one per record
+    assert [address for address, _ in fake.queries] == ["192.0.2.1"] + ["192.0.2.2"] * 3
+
+
 def test_all_nameservers_failing_is_an_error_not_a_missing_record() -> None:
     fake = FakeDns(
         **{
@@ -386,7 +398,57 @@ def test_gives_up_after_the_change_timeout() -> None:
     time = FakeTime()
     fake = FakeDns(**{"192_0_2_1": NEW, "192_0_2_2": OLD})
     with pytest.raises(
-        DnsCheckError, match=r"within 12 s: home.example.com/A on ns-2.awsdns-02.net"
+        DnsCheckError,
+        match=r"within 12 s: home.example.com/A on ns-2.awsdns-02.net: "
+        r"serves 8.8.8.8 \(TTL 60\), expected 1.1.1.1 \(TTL 60\)$",
     ):
         wait(fake, time, change_timeout=12)
     assert time.sleeps == [5.0, 5.0]
+
+
+def test_timeout_names_the_last_error_of_each_pending_record() -> None:
+    time = FakeTime()
+    fake = FakeDns(**{"192_0_2_1": NEW, "192_0_2_2": answer(aa=False)})
+    with pytest.raises(
+        DnsCheckError, match=r"on ns-2.awsdns-02.net: non-authoritative answer from ns-2"
+    ):
+        wait(fake, time, change_timeout=12)
+
+
+def test_timeout_says_when_the_record_does_not_exist_yet() -> None:
+    time = FakeTime()
+    fake = FakeDns(**{"192_0_2_1": NEW, "192_0_2_2": answer(rcode=dns.rcode.NXDOMAIN)})
+    with pytest.raises(DnsCheckError, match=r"does not exist yet, expected 1.1.1.1 \(TTL 60\)"):
+        wait(fake, time, change_timeout=12)
+
+
+def test_unreachable_nameserver_is_asked_once_per_round() -> None:
+    time = FakeTime()
+    fake = FakeDns(**{"192_0_2_1": NEW, "192_0_2_2": failing(dns.exception.Timeout())})
+    other = DesiredRecord("vpn.example.com", "A", 60, frozenset({"1.1.1.1"}))
+    with pytest.raises(DnsCheckError) as exc_info:
+        wait_until_served(
+            [HOME_A, other], NAMESERVERS, 5, 12, send=fake, sleep=time.sleep, clock=time.clock
+        )
+    rounds = len(time.sleeps) + 1
+    assert [address for address, _ in fake.queries].count("192.0.2.2") == rounds
+    message = str(exc_info.value)
+    assert "home.example.com/A on ns-2.awsdns-02.net: no authoritative nameserver" in message
+    assert "vpn.example.com/A on ns-2.awsdns-02.net: no authoritative nameserver" in message
+    assert "Timeout" in message
+
+
+def test_queries_never_wait_beyond_the_change_timeout() -> None:
+    time = FakeTime()
+    timeouts: list[float] = []
+
+    def hanging(query: dns.message.Message, address: str, timeout: float) -> dns.message.Message:
+        timeouts.append(timeout)
+        time.now += timeout
+        raise dns.exception.Timeout
+
+    with pytest.raises(DnsCheckError, match="within 12 s"):
+        wait_until_served([HOME_A], [NS1], 5, 12, send=hanging, sleep=time.sleep, clock=time.clock)
+    # round 1 at t=0 (5 s), sleep to t=10, round 2 gets only the 2 s left
+    assert timeouts == [5, 2]
+    assert time.now == 12

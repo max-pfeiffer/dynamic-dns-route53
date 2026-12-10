@@ -5,13 +5,17 @@ This is the single place that logs the final error of a run and sets the exit co
 
 import argparse
 import logging
+import signal
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from types import FrameType
+from typing import NoReturn
 
 from dynamic_dns_route53 import __version__
 from dynamic_dns_route53.config import load_config
-from dynamic_dns_route53.errors import ConfigError, DdnsError
+from dynamic_dns_route53.errors import ConfigError, DdnsError, Terminated
 from dynamic_dns_route53.logs import configure_logging
 from dynamic_dns_route53.settings import load_settings
 from dynamic_dns_route53.sync import SideEffects, run_sync
@@ -20,6 +24,24 @@ logger = logging.getLogger("dynamic_dns_route53")
 
 EXIT_OK = 0
 EXIT_FAILED = 1
+EXIT_TERMINATED = 128 + signal.SIGTERM
+
+
+def _terminate(signum: int, frame: FrameType | None) -> NoReturn:
+    raise Terminated(
+        f"terminated by {signal.Signals(signum).name}, e.g. because the Job's "
+        "activeDeadlineSeconds was reached"
+    )
+
+
+@contextmanager
+def _sigterm_raises() -> Generator[None]:
+    """Turn SIGTERM into an exception, so a killed run still ends with a run_failed line."""
+    previous = signal.signal(signal.SIGTERM, _terminate)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -38,6 +60,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None, effects: SideEffects | None = None) -> int:
     args = _parse_args(argv)
+    with _sigterm_raises():
+        return _run(args, effects)
+
+
+def _run(args: argparse.Namespace, effects: SideEffects | None) -> int:
     mode = "validate_only" if args.validate_only else "sync"
     started = time.monotonic()
     configure_logging("INFO")  # until the settings are loaded
@@ -99,6 +126,19 @@ def main(argv: Sequence[str] | None = None, effects: SideEffects | None = None) 
             extra["error_count"] = len(exc.details)
         logger.error("run failed: %s", exc, extra=extra)
         return EXIT_FAILED
+    except Terminated as exc:
+        logger.error(
+            "run failed: %s",
+            exc,
+            extra={
+                "event": "run_failed",
+                "mode": mode,
+                "duration_ms": duration_ms(),
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+            },
+        )
+        return EXIT_TERMINATED
     except Exception as exc:
         logger.exception(
             "run failed with an unexpected error: %s",
