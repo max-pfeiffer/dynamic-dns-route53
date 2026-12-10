@@ -616,9 +616,9 @@ Each publish job first re-checks that the tag matches the versions in `pyproject
   The App needs the repository permissions *Contents* and *Pull requests* read/write and must be
   installed on this repository. There is no fallback to `GITHUB_TOKEN`: without the secrets the
   workflow fails.
-- After the first release, set both GHCR packages – `dynamic-dns-route53` (image) and
-  `charts/dynamic-dns-route53` (chart) – to **public** once in the GitHub package settings (new GHCR
-  packages are private, and the visibility can't be changed via the API).
+- The GHCR packages – `dynamic-dns-route53` (image) and `charts/dynamic-dns-route53` (chart) – are
+  published by this public repository's workflow and are public from the first release on; no
+  manual visibility change is needed.
 - Branch protection on `main`: require the `ci.yml` checks and pull requests.
 
 The chart's `image.repository` defaults to `ghcr.io/max-pfeiffer/dynamic-dns-route53`, `image.tag`
