@@ -261,7 +261,7 @@ wheels = [
 
 [[package]]
 name = "dynamic-dns-route53"
-version = "0.1.2"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "boto3" },
